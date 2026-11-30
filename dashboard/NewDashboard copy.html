@@ -1,0 +1,1645 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sentinel — AI Surveillance Dashboard</title>
+<meta name="description" content="Sentinel AI-powered surveillance dashboard — real-time monitoring, event analysis, and threat detection.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+<style>
+/* ══════════════════════════════════════════════════
+   DESIGN TOKENS
+══════════════════════════════════════════════════ */
+:root, [data-theme="dark"] {
+  --bg: #0F0F10;
+  --surface: #171717;
+  --elevated: #1F1F1F;
+  --border: #2B2B2B;
+  --border-subtle: rgba(255,255,255,0.05);
+  --text: #FFFFFF;
+  --text-secondary: #A1A1AA;
+  --text-faint: #52525B;
+  --accent: #007AFF;
+  --ai-accent: #6E6AFF;
+  --success: #30D158;
+  --warning: #FF9F0A;
+  --critical: #FF453A;
+  --shadow: 0 1px 3px rgba(0,0,0,0.5), 0 4px 16px rgba(0,0,0,0.35);
+  --shadow-sm: 0 1px 2px rgba(0,0,0,0.4);
+  --radius: 10px;
+  --radius-sm: 6px;
+  --sidebar-w: 200px;
+  --topbar-h: 52px;
+}
+
+[data-theme="light"] {
+  --bg: #F2F2F7;
+  --surface: #FFFFFF;
+  --elevated: #F9F9F9;
+  --border: #E4E4E7;
+  --border-subtle: rgba(0,0,0,0.05);
+  --text: #09090B;
+  --text-secondary: #71717A;
+  --text-faint: #A1A1AA;
+  --shadow: 0 1px 3px rgba(0,0,0,0.08), 0 4px 16px rgba(0,0,0,0.06);
+  --shadow-sm: 0 1px 2px rgba(0,0,0,0.05);
+}
+
+/* ══════════════════════════════════════════════════
+   RESET
+══════════════════════════════════════════════════ */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { -webkit-font-smoothing: antialiased; font-size: 14px; }
+body {
+  font-family: 'Inter', system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  height: 100vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: background 200ms, color 200ms;
+}
+img { display: block; max-width: 100%; }
+button { cursor: pointer; border: none; background: none; font: inherit; color: inherit; }
+svg { display: block; flex-shrink: 0; }
+a { text-decoration: none; color: inherit; }
+
+/* ══════════════════════════════════════════════════
+   TOPBAR
+══════════════════════════════════════════════════ */
+.topbar {
+  height: var(--topbar-h);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  padding: 0 20px;
+  gap: 16px;
+  flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  transition: background 200ms, border-color 200ms;
+}
+
+.topbar-logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.topbar-logo-text {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text);
+}
+
+.topbar-search {
+  flex: 1;
+  max-width: 340px;
+  margin-left: 16px;
+  background: var(--elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  height: 32px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  transition: border-color 150ms;
+}
+.topbar-search:focus-within {
+  border-color: var(--accent);
+}
+.topbar-search input {
+  background: none;
+  border: none;
+  outline: none;
+  flex: 1;
+  font: inherit;
+  color: var(--text);
+  font-size: 13px;
+}
+.topbar-search input::placeholder { color: var(--text-secondary); }
+.topbar-kbd {
+  font-size: 10px;
+  background: var(--border);
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: var(--text-faint);
+  flex-shrink: 0;
+}
+
+.topbar-spacer { flex: 1; }
+
+.topbar-actions { display: flex; align-items: center; gap: 4px; }
+
+.icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  transition: background 150ms, color 150ms;
+  position: relative;
+}
+.icon-btn:hover { background: var(--elevated); color: var(--text); }
+
+.notif-badge {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--critical);
+  border: 1.5px solid var(--surface);
+}
+
+.topbar-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--border);
+  margin: 0 4px;
+  flex-shrink: 0;
+}
+
+.topbar-user {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background 150ms;
+}
+.topbar-user:hover { background: var(--elevated); }
+
+.user-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #6E6AFF, #007AFF);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  flex-shrink: 0;
+}
+
+/* ══════════════════════════════════════════════════
+   APP BODY
+══════════════════════════════════════════════════ */
+.app-body {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+}
+
+/* ══════════════════════════════════════════════════
+   SIDEBAR
+══════════════════════════════════════════════════ */
+.sidebar {
+  width: var(--sidebar-w);
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  padding: 12px 8px;
+  gap: 2px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  transition: background 200ms, border-color 200ms;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 150ms, color 150ms;
+}
+.nav-item:hover { background: var(--elevated); color: var(--text); }
+.nav-item.active { background: rgba(0,122,255,0.12); color: var(--accent); }
+.nav-item svg { width: 16px; height: 16px; flex-shrink: 0; }
+
+.nav-badge {
+  margin-left: auto;
+  background: var(--critical);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+.nav-badge.warn { background: var(--warning); }
+
+.nav-spacer { flex: 1; }
+
+/* ══════════════════════════════════════════════════
+   MAIN CONTENT
+══════════════════════════════════════════════════ */
+.main {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ══════════════════════════════════════════════════
+   STAT CARDS — ROW A
+══════════════════════════════════════════════════ */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.stat-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  box-shadow: var(--shadow-sm);
+  transition: background 200ms, border-color 200ms;
+}
+
+.stat-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 500;
+  margin-bottom: 6px;
+}
+
+.stat-value {
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.5px;
+}
+
+.stat-change {
+  font-size: 11px;
+  margin-top: 5px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.stat-change.up { color: var(--success); }
+.stat-change.up-warn { color: var(--critical); }
+.stat-change.up-ai { color: var(--ai-accent); }
+
+.stat-online {
+  font-size: 12px;
+  color: var(--success);
+  font-weight: 500;
+  margin-top: 5px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.stat-online-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--success);
+  box-shadow: 0 0 6px var(--success);
+  animation: pulse-dot 2s infinite;
+  flex-shrink: 0;
+}
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.5; transform: scale(0.8); }
+}
+
+/* ══════════════════════════════════════════════════
+   MID ROW — ROW B
+══════════════════════════════════════════════════ */
+.mid-row {
+  display: grid;
+  grid-template-columns: 1fr 280px;
+  gap: 10px;
+}
+
+.left-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* ── LIVE FEED ── */
+.live-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+  transition: background 200ms, border-color 200ms;
+}
+
+.live-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.live-title {
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+  box-shadow: 0 0 8px var(--success);
+  animation: pulse-dot 1.5s infinite;
+}
+
+.live-badge {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--success);
+  letter-spacing: 0.08em;
+}
+
+.live-cam {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.live-viewport {
+  position: relative;
+  aspect-ratio: 16/9;
+  background: #060608;
+  overflow: hidden;
+}
+
+.live-viewport svg.cctv-scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.live-overlay { position: absolute; inset: 0; }
+
+/* Bounding boxes */
+.bbox {
+  position: absolute;
+  border: 2px solid;
+  border-radius: 3px;
+}
+.bbox-tag {
+  position: absolute;
+  top: -22px;
+  left: 0;
+  font-size: 9px;
+  font-weight: 700;
+  font-family: monospace;
+  padding: 2px 6px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+.live-ts {
+  position: absolute;
+  bottom: 10px;
+  right: 12px;
+  font-size: 11px;
+  font-family: monospace;
+  color: rgba(255,255,255,0.72);
+  background: rgba(0,0,0,0.55);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+/* ── SUB-ROW: system status + events ── */
+.sub-row {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  gap: 10px;
+}
+
+/* ── PANEL CARD (generic) ── */
+.panel-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  transition: background 200ms, border-color 200ms;
+}
+
+.panel-header {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* ── SYSTEM STATUS ── */
+.status-body {
+  padding: 10px 14px 12px;
+}
+.status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.status-ok {
+  color: var(--success);
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.status-ok-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--success);
+  box-shadow: 0 0 5px var(--success);
+}
+.status-sub {
+  font-size: 11px;
+  color: var(--text-faint);
+  margin-top: 2px;
+}
+.mini-spark { width: 80px; height: 24px; }
+
+/* ── EVENTS TABLE ── */
+.events-header {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.events-title { font-size: 13px; font-weight: 600; }
+.events-all { font-size: 11px; color: var(--accent); cursor: pointer; }
+.events-all:hover { text-decoration: underline; }
+
+.event-row {
+  display: grid;
+  grid-template-columns: 70px 1fr 100px 64px 48px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 12px;
+  transition: background 100ms;
+}
+.event-row:last-child { border-bottom: none; }
+.event-row:hover { background: var(--elevated); }
+
+.risk-pill {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 20px;
+  text-align: center;
+  white-space: nowrap;
+}
+.risk-pill.high { background: rgba(255,69,58,0.15); color: var(--critical); }
+.risk-pill.medium { background: rgba(255,159,10,0.15); color: var(--warning); }
+.risk-pill.low { background: rgba(48,209,88,0.15); color: var(--success); }
+.risk-pill.critical { background: rgba(110,106,255,0.15); color: var(--ai-accent); }
+
+.event-name { font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.event-location { color: var(--text-secondary); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.event-time { font-family: monospace; color: var(--text-secondary); font-size: 11px; }
+
+.event-thumb {
+  width: 48px;
+  height: 32px;
+  border-radius: 4px;
+  background: var(--elevated);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* ══════════════════════════════════════════════════
+   RIGHT COLUMN
+══════════════════════════════════════════════════ */
+.right-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ── DONUT ── */
+.donut-body {
+  padding: 14px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.donut-wrap {
+  position: relative;
+  width: 90px;
+  height: 90px;
+  flex-shrink: 0;
+}
+.donut-wrap svg { transform: rotate(-90deg); display: block; }
+.donut-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+.legend-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.legend-label { flex: 1; color: var(--text-secondary); }
+.legend-pct { font-weight: 600; font-family: monospace; }
+
+/* ── SPARKLINE ── */
+.spark-body { padding: 10px 14px 12px; }
+.spark-svg { width: 100%; overflow: visible; }
+
+/* ── AI INSIGHT ── */
+.ai-body { padding: 14px; }
+.ai-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ai-accent);
+  margin-bottom: 8px;
+}
+.ai-text {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.65;
+}
+.ai-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--ai-accent);
+  margin-top: 10px;
+  cursor: pointer;
+  transition: opacity 150ms;
+}
+.ai-link:hover { opacity: 0.75; }
+
+/* ══════════════════════════════════════════════════
+   BOTTOM ROW — ROW C
+══════════════════════════════════════════════════ */
+.bottom-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.info-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  transition: background 200ms, border-color 200ms;
+}
+
+.info-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--elevated);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.info-content { flex: 1; min-width: 0; }
+
+.info-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.info-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 20px;
+  white-space: nowrap;
+}
+.info-badge.tracked { background: rgba(0,122,255,0.15); color: var(--accent); }
+.info-badge.restricted { background: rgba(255,69,58,0.15); color: var(--critical); }
+.info-badge.online { background: rgba(48,209,88,0.15); color: var(--success); }
+
+.info-detail {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-top: 3px;
+  line-height: 1.55;
+}
+
+.info-alert { font-size: 11px; color: var(--critical); font-weight: 500; margin-top: 3px; }
+
+.info-big {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  margin-top: 2px;
+}
+
+.info-metric {
+  font-size: 11px;
+  color: var(--success);
+  margin-top: 3px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+/* ══════════════════════════════════════════════════
+   SCROLLBAR
+══════════════════════════════════════════════════ */
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-faint); }
+
+/* ══════════════════════════════════════════════════
+   ANIMATIONS
+══════════════════════════════════════════════════ */
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.stat-card, .live-card, .panel-card, .info-card { animation: fade-in 300ms ease both; }
+.stat-row .stat-card:nth-child(1) { animation-delay: 0ms; }
+.stat-row .stat-card:nth-child(2) { animation-delay: 40ms; }
+.stat-row .stat-card:nth-child(3) { animation-delay: 80ms; }
+.stat-row .stat-card:nth-child(4) { animation-delay: 120ms; }
+
+/* ══════════════════════════════════════════════════
+   LOADING STATE
+══════════════════════════════════════════════════ */
+.skeleton {
+  background: linear-gradient(90deg, var(--elevated) 25%, var(--border) 50%, var(--elevated) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s infinite;
+  border-radius: 4px;
+}
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* ══════════════════════════════════════════════════
+   THEME TOGGLE
+══════════════════════════════════════════════════ */
+.theme-toggle-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  transition: background 150ms, color 150ms;
+}
+.theme-toggle-btn:hover { background: var(--elevated); color: var(--text); }
+
+/* ══════════════════════════════════════════════════
+   LIVE TIMESTAMP ANIMATION
+══════════════════════════════════════════════════ */
+@keyframes ts-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+.live-ts { animation: ts-blink 1s ease-in-out infinite; }
+</style>
+</head>
+<body>
+
+<!-- ════════════════════════════════════════════
+     TOPBAR
+════════════════════════════════════════════ -->
+<header class="topbar" role="banner">
+  <a class="topbar-logo" href="#" aria-label="Sentinel home">
+    <!-- S logo mark -->
+    <svg width="30" height="30" viewBox="0 0 30 30" fill="none" aria-hidden="true">
+      <rect width="30" height="30" rx="8" fill="#007AFF"/>
+      <path d="M9 10.5C9 9.12 10.12 8 11.5 8h7C19.88 8 21 9.12 21 10.5v.4c0 1.38-1.12 2.5-2.5 2.5h-3C14.12 13.4 13 14.52 13 15.9v.4C13 17.68 14.12 18.8 15.5 18.8H21" stroke="white" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+    <span class="topbar-logo-text">SENTINEL</span>
+  </a>
+
+  <div class="topbar-search" role="search">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+      <circle cx="11" cy="11" r="8"/>
+      <path d="m21 21-4.35-4.35"/>
+    </svg>
+    <input id="topbar-search-input" type="text" placeholder="Search events, people, locations..." aria-label="Search events">
+    <span class="topbar-kbd" aria-label="Keyboard shortcut command K">⌘K</span>
+  </div>
+
+  <div class="topbar-spacer"></div>
+
+  <div class="topbar-actions">
+    <!-- Theme toggle -->
+    <button class="theme-toggle-btn" id="themeToggle" title="Toggle theme" aria-label="Toggle light/dark theme">
+      <svg id="themeIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <!-- Sun icon (shown in dark mode) -->
+        <circle cx="12" cy="12" r="5"/>
+        <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+      </svg>
+    </button>
+
+    <div class="topbar-divider" aria-hidden="true"></div>
+
+    <!-- Notifications -->
+    <button class="icon-btn" title="Notifications" aria-label="Notifications (3 unread)" id="notif-btn">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+        <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+      </svg>
+      <span class="notif-badge" aria-label="3 unread notifications"></span>
+    </button>
+
+    <div class="topbar-divider" aria-hidden="true"></div>
+
+    <!-- User -->
+    <div class="topbar-user" role="button" tabindex="0" aria-label="User menu" id="user-menu-btn">
+      <div class="user-avatar" aria-hidden="true">JD</div>
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="m6 9 6 6 6-6"/>
+      </svg>
+    </div>
+  </div>
+</header>
+
+<!-- ════════════════════════════════════════════
+     APP BODY
+════════════════════════════════════════════ -->
+<div class="app-body">
+
+  <!-- ═══════ SIDEBAR ═══════ -->
+  <nav class="sidebar" aria-label="Main navigation">
+
+    <a class="nav-item active" href="#" id="nav-dashboard" aria-current="page">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
+        <rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
+      </svg>
+      Dashboard
+    </a>
+
+    <a class="nav-item" href="#" id="nav-live">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path d="M23 7 16 12 23 17Z"/><rect width="15" height="14" x="1" y="5" rx="2"/>
+      </svg>
+      Live Monitor
+    </a>
+
+    <a class="nav-item" href="#" id="nav-events">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>
+        <rect x="9" y="3" width="6" height="4" rx="1"/>
+        <path d="M9 12h6M9 16h4"/>
+      </svg>
+      Events
+      <span class="nav-badge" id="events-nav-badge" aria-label="3 new events">3</span>
+    </a>
+
+    <a class="nav-item" href="#" id="nav-investigations">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <circle cx="11" cy="11" r="8"/>
+        <path d="m21 21-4.35-4.35"/>
+        <path d="M11 8v3l2 2"/>
+      </svg>
+      Investigations
+    </a>
+
+    <a class="nav-item" href="#" id="nav-people">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+        <circle cx="12" cy="7" r="4"/>
+      </svg>
+      People
+    </a>
+
+    <a class="nav-item" href="#" id="nav-cameras">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path d="M23 7 16 12 23 17Z"/><rect width="15" height="14" x="1" y="5" rx="2"/>
+        <circle cx="8" cy="12" r="2" fill="currentColor" stroke="none"/>
+      </svg>
+      Cameras
+    </a>
+
+    <a class="nav-item" href="#" id="nav-search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <circle cx="11" cy="11" r="8"/>
+        <path d="m21 21-4.35-4.35"/>
+      </svg>
+      Search
+    </a>
+
+    <a class="nav-item" href="#" id="nav-alerts">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+        <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+      </svg>
+      Alerts
+      <span class="nav-badge warn" id="alerts-nav-badge" aria-label="1 active alert">1</span>
+    </a>
+
+    <a class="nav-item" href="#" id="nav-analytics">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path d="M18 20V10M12 20V4M6 20v-6"/>
+      </svg>
+      Analytics
+    </a>
+
+    <!-- Push settings to bottom -->
+    <div class="nav-spacer"></div>
+
+    <a class="nav-item" href="#" id="nav-settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <circle cx="12" cy="12" r="3"/>
+        <path d="M19.07 4.93a10 10 0 0 1 0 14.14M4.93 4.93a10 10 0 0 0 0 14.14"/>
+      </svg>
+      Settings
+    </a>
+
+  </nav>
+
+  <!-- ═══════ MAIN CONTENT ═══════ -->
+  <main class="main" id="main-content" role="main" aria-label="Dashboard content">
+
+    <!-- ── ROW A: STAT CARDS ── -->
+    <div class="stat-row" role="region" aria-label="Summary statistics">
+
+      <!-- Total Events -->
+      <div class="stat-card">
+        <div class="stat-label">Total Events</div>
+        <div class="stat-value" id="stat-total-events">—</div>
+        <div class="stat-change up" id="stat-total-events-change">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>
+          <span>12.5% vs yesterday</span>
+        </div>
+      </div>
+
+      <!-- High Risk Events -->
+      <div class="stat-card">
+        <div class="stat-label">High Risk Events</div>
+        <div class="stat-value" style="color:var(--critical);" id="stat-high-risk">—</div>
+        <div class="stat-change up-warn" id="stat-high-risk-change">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>
+          <span>27.3% vs yesterday</span>
+        </div>
+      </div>
+
+      <!-- Active Cameras -->
+      <div class="stat-card">
+        <div class="stat-label">Active Cameras</div>
+        <div class="stat-value" id="stat-cameras">—</div>
+        <div class="stat-online">
+          <span class="stat-online-dot" aria-hidden="true"></span>
+          Online
+        </div>
+      </div>
+
+      <!-- AI Insights -->
+      <div class="stat-card">
+        <div class="stat-label">AI Insights</div>
+        <div class="stat-value" style="color:var(--ai-accent);" id="stat-ai-insights">—</div>
+        <div class="stat-change up-ai" id="stat-ai-insights-change">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>
+          <span>18.2% vs yesterday</span>
+        </div>
+      </div>
+
+    </div>
+    <!-- /ROW A -->
+
+    <!-- ── ROW B: MID ROW ── -->
+    <div class="mid-row" role="region" aria-label="Live feed and analytics">
+
+      <!-- LEFT COLUMN -->
+      <div class="left-col">
+
+        <!-- LIVE FEED -->
+        <div class="live-card">
+          <div class="live-header">
+            <div class="live-title">
+              Live Feed
+              <span class="live-dot" aria-hidden="true"></span>
+              <span class="live-badge" aria-label="Live stream active">LIVE</span>
+            </div>
+            <div class="live-cam" id="live-cam-label">CAM 04 — Main Lobby</div>
+          </div>
+          <div class="live-viewport" role="img" aria-label="Live CCTV feed showing camera view with person tracking">
+
+            <!-- CCTV dark scene SVG -->
+            <svg class="cctv-scene" viewBox="0 0 800 450" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+              <defs>
+                <linearGradient id="floorGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#000" stop-opacity="0"/>
+                  <stop offset="100%" stop-color="#000" stop-opacity="0.55"/>
+                </linearGradient>
+                <linearGradient id="ceilGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#0a0d14"/>
+                  <stop offset="100%" stop-color="#0d1018"/>
+                </linearGradient>
+                <radialGradient id="spotLight" cx="50%" cy="0%" r="70%">
+                  <stop offset="0%" stop-color="#1a2030" stop-opacity="0.6"/>
+                  <stop offset="100%" stop-color="transparent"/>
+                </radialGradient>
+              </defs>
+
+              <!-- Background -->
+              <rect width="800" height="450" fill="#080a0f"/>
+              <!-- Ceiling area -->
+              <rect width="800" height="165" fill="url(#ceilGrad)"/>
+              <!-- Subtle spotlight from ceiling -->
+              <ellipse cx="400" cy="0" rx="360" ry="250" fill="url(#spotLight)"/>
+
+              <!-- Perspective floor lines (vanishing point) -->
+              <g stroke="#111520" stroke-width="0.7">
+                <line x1="400" y1="165" x2="0" y2="450"/>
+                <line x1="400" y1="165" x2="800" y2="450"/>
+                <line x1="400" y1="165" x2="100" y2="450"/>
+                <line x1="400" y1="165" x2="700" y2="450"/>
+                <line x1="400" y1="165" x2="220" y2="450"/>
+                <line x1="400" y1="165" x2="580" y2="450"/>
+                <line x1="400" y1="165" x2="320" y2="450"/>
+                <line x1="400" y1="165" x2="480" y2="450"/>
+              </g>
+              <!-- Horizontal floor lines -->
+              <g stroke="#0f1320" stroke-width="0.5">
+                <line x1="0" y1="260" x2="800" y2="260"/>
+                <line x1="0" y1="320" x2="800" y2="320"/>
+                <line x1="0" y1="380" x2="800" y2="380"/>
+              </g>
+
+              <!-- Left wall architectural element -->
+              <rect x="0" y="50" width="130" height="160" fill="#0c0f16" stroke="#171d27" stroke-width="0.8"/>
+              <rect x="15" y="65" width="52" height="130" fill="#0b0e14" stroke="#161c25" stroke-width="0.5"/>
+              <rect x="78" y="65" width="42" height="130" fill="#0b0e14" stroke="#161c25" stroke-width="0.5"/>
+              <!-- Door frame highlight -->
+              <rect x="15" y="195" width="52" height="2" fill="#1c2433" opacity="0.5"/>
+
+              <!-- Right wall element -->
+              <rect x="650" y="35" width="150" height="180" fill="#0d1018" stroke="#171d28" stroke-width="0.8" opacity="0.9"/>
+              <!-- Window panes -->
+              <rect x="665" y="48" width="55" height="80" fill="#0e1320" stroke="#18202e" stroke-width="0.4"/>
+              <rect x="730" y="48" width="55" height="80" fill="#0e1320" stroke="#18202e" stroke-width="0.4"/>
+              <!-- Subtle window glow -->
+              <rect x="665" y="48" width="55" height="80" fill="#101520" opacity="0.3"/>
+
+              <!-- Foliage left -->
+              <ellipse cx="78" cy="330" rx="32" ry="16" fill="#09120a" opacity="0.9"/>
+              <rect x="69" y="200" width="18" height="130" fill="#0c160c" opacity="0.7"/>
+              <ellipse cx="78" cy="194" rx="30" ry="38" fill="#0e1f0e" opacity="0.75"/>
+
+              <!-- Foliage right -->
+              <ellipse cx="722" cy="318" rx="28" ry="14" fill="#09120a" opacity="0.9"/>
+              <rect x="714" y="200" width="16" height="118" fill="#0c160c" opacity="0.7"/>
+              <ellipse cx="722" cy="196" rx="26" ry="34" fill="#0e1f0e" opacity="0.75"/>
+
+              <!-- Person 1 — far left, ambient -->
+              <g opacity="0.7">
+                <ellipse cx="190" cy="268" rx="15" ry="10" fill="#191d26"/>
+                <rect x="178" y="196" width="25" height="73" rx="4" fill="#17202a"/>
+                <ellipse cx="190" cy="190" rx="15" ry="17" fill="#1b2230"/>
+                <rect x="180" y="265" width="9" height="32" rx="3" fill="#161e28" transform="rotate(-9,184,270)"/>
+                <rect x="194" y="265" width="9" height="32" rx="3" fill="#161e28" transform="rotate(9,198,270)"/>
+              </g>
+
+              <!-- Person 2 — center, main tracked -->
+              <g opacity="1">
+                <ellipse cx="358" cy="315" rx="19" ry="13" fill="#1a1f2c"/>
+                <rect x="341" y="226" width="35" height="90" rx="5" fill="#191e2c"/>
+                <ellipse cx="358" cy="218" rx="19" ry="21" fill="#1c2234"/>
+                <rect x="343" y="312" width="11" height="42" rx="3" fill="#17202c" transform="rotate(-11,348,318)"/>
+                <rect x="361" y="312" width="11" height="42" rx="3" fill="#17202c" transform="rotate(11,366,318)"/>
+              </g>
+
+              <!-- Person 3 — right, second tracked -->
+              <g opacity="0.95">
+                <ellipse cx="516" cy="300" rx="17" ry="11" fill="#1a1e28"/>
+                <rect x="501" y="220" width="31" height="80" rx="4" fill="#191c28"/>
+                <ellipse cx="516" cy="212" rx="17" ry="19" fill="#1d2032"/>
+                <rect x="503" y="297" width="9" height="38" rx="3" fill="#181c26" transform="rotate(-7,507,302)"/>
+                <rect x="518" y="297" width="9" height="38" rx="3" fill="#181c26" transform="rotate(7,523,302)"/>
+              </g>
+
+              <!-- Person 4 — far right, background -->
+              <g opacity="0.5">
+                <ellipse cx="668" cy="268" rx="11" ry="7" fill="#181c24"/>
+                <rect x="659" y="208" width="19" height="61" rx="3" fill="#161a22"/>
+                <ellipse cx="668" cy="201" rx="11" ry="13" fill="#1a1e2c"/>
+              </g>
+
+              <!-- Floor gradient overlay -->
+              <rect x="0" y="310" width="800" height="140" fill="url(#floorGrad)"/>
+
+              <!-- Ceiling mounted camera indicator -->
+              <circle cx="400" cy="12" r="5" fill="#007AFF" opacity="0.7"/>
+              <circle cx="400" cy="12" r="8" fill="none" stroke="#007AFF" stroke-width="1" opacity="0.3"/>
+            </svg>
+
+            <!-- Bounding box overlays -->
+            <div class="live-overlay" aria-hidden="true">
+              <!-- Person 2 — blue tracked -->
+              <div class="bbox" style="left:41%;top:44%;width:9%;height:42%;border-color:#007AFF;">
+                <div class="bbox-tag" style="background:#007AFF;color:#fff;">ID: 23</div>
+              </div>
+              <!-- Person 3 — purple tracked -->
+              <div class="bbox" style="left:60%;top:46%;width:8%;height:37%;border-color:#6E6AFF;">
+                <div class="bbox-tag" style="background:#6E6AFF;color:#fff;">ID: 47</div>
+              </div>
+            </div>
+
+            <!-- Timestamp overlay -->
+            <div class="live-ts" id="live-timestamp" aria-label="Live timestamp">10:24:35</div>
+
+          </div>
+        </div>
+        <!-- /LIVE FEED -->
+
+        <!-- SUB-ROW: System Status + Recent Events -->
+        <div class="sub-row">
+
+          <!-- System Status -->
+          <div class="panel-card">
+            <div class="panel-header">System Status</div>
+            <div class="status-body">
+              <div class="status-row">
+                <div>
+                  <div class="status-ok">
+                    <span class="status-ok-dot" aria-hidden="true"></span>
+                    All Systems Operational
+                  </div>
+                  <div class="status-sub" id="service-count-label">12/12 Services</div>
+                </div>
+                <!-- Green sparkline -->
+                <svg class="mini-spark" viewBox="0 0 80 24" fill="none" aria-hidden="true" aria-label="System health trend">
+                  <polyline id="status-sparkline" points="0,18 10,15 20,16 30,10 42,12 52,6 62,8 72,4 80,5"
+                    stroke="#30D158" stroke-width="1.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          <!-- Recent Events -->
+          <div class="panel-card">
+            <div class="events-header">
+              <div class="events-title">Recent Events</div>
+              <div class="events-all" id="events-view-all" role="button" tabindex="0">View all →</div>
+            </div>
+            <div id="events-table-body">
+              <!-- Populated by JS or static -->
+              <div class="event-row">
+                <span class="risk-pill high">High</span>
+                <span class="event-name">Loitering in Restricted Area</span>
+                <span class="event-location">Server Room</span>
+                <span class="event-time">10:24:31</span>
+                <div class="event-thumb" aria-label="Video thumbnail">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-faint)" stroke-width="1.5" aria-hidden="true"><path d="M23 7 16 12 23 17Z"/><rect width="15" height="14" x="1" y="5" rx="2"/></svg>
+                </div>
+              </div>
+              <div class="event-row">
+                <span class="risk-pill medium">Medium</span>
+                <span class="event-name">Crowd Gathering</span>
+                <span class="event-location">Main Entrance</span>
+                <span class="event-time">10:21:08</span>
+                <div class="event-thumb" aria-label="Video thumbnail">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-faint)" stroke-width="1.5" aria-hidden="true"><path d="M23 7 16 12 23 17Z"/><rect width="15" height="14" x="1" y="5" rx="2"/></svg>
+                </div>
+              </div>
+              <div class="event-row">
+                <span class="risk-pill low">Low</span>
+                <span class="event-name">Normal Activity</span>
+                <span class="event-location">Office Floor</span>
+                <span class="event-time">10:18:45</span>
+                <div class="event-thumb" aria-label="Video thumbnail">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-faint)" stroke-width="1.5" aria-hidden="true"><path d="M23 7 16 12 23 17Z"/><rect width="15" height="14" x="1" y="5" rx="2"/></svg>
+                </div>
+              </div>
+              <div class="event-row">
+                <span class="risk-pill high">High</span>
+                <span class="event-name">Fall Detected</span>
+                <span class="event-location">Main Lobby</span>
+                <span class="event-time">10:15:22</span>
+                <div class="event-thumb" aria-label="Video thumbnail">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-faint)" stroke-width="1.5" aria-hidden="true"><path d="M23 7 16 12 23 17Z"/><rect width="15" height="14" x="1" y="5" rx="2"/></svg>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+        <!-- /SUB-ROW -->
+
+      </div>
+      <!-- /LEFT COLUMN -->
+
+      <!-- RIGHT COLUMN -->
+      <div class="right-col">
+
+        <!-- Risk Distribution -->
+        <div class="panel-card">
+          <div class="panel-header">Risk Distribution</div>
+          <div class="donut-body">
+            <div class="donut-wrap" aria-label="Risk distribution donut chart">
+              <svg width="90" height="90" viewBox="0 0 90 90" role="img" aria-label="Donut chart: Low 65%, Medium 20%, High 10%, Critical 5%">
+                <!-- circumference = 2π×34 ≈ 213.63 -->
+                <!-- Low 65% → dasharray = 138.86, offset=0 -->
+                <circle cx="45" cy="45" r="34" fill="none" stroke="#30D158" stroke-width="12"
+                  stroke-dasharray="138.86 74.77" stroke-dashoffset="0"/>
+                <!-- Medium 20% → dasharray = 42.73, offset = -138.86 -->
+                <circle cx="45" cy="45" r="34" fill="none" stroke="#FF9F0A" stroke-width="12"
+                  stroke-dasharray="42.73 170.9" stroke-dashoffset="-138.86"/>
+                <!-- High 10% → dasharray = 21.36, offset = -(138.86+42.73)=-181.59 -->
+                <circle cx="45" cy="45" r="34" fill="none" stroke="#FF453A" stroke-width="12"
+                  stroke-dasharray="21.36 192.27" stroke-dashoffset="-181.59"/>
+                <!-- Critical 5% → dasharray = 10.68, offset = -(181.59+21.36)=-202.95 -->
+                <circle cx="45" cy="45" r="34" fill="none" stroke="#6E6AFF" stroke-width="12"
+                  stroke-dasharray="10.68 202.95" stroke-dashoffset="-202.95"/>
+              </svg>
+            </div>
+            <div class="donut-legend" role="list">
+              <div class="legend-item" role="listitem">
+                <span class="legend-dot" style="background:#30D158;" aria-hidden="true"></span>
+                <span class="legend-label">Low</span>
+                <span class="legend-pct" style="color:#30D158;">65%</span>
+              </div>
+              <div class="legend-item" role="listitem">
+                <span class="legend-dot" style="background:#FF9F0A;" aria-hidden="true"></span>
+                <span class="legend-label">Medium</span>
+                <span class="legend-pct" style="color:#FF9F0A;">20%</span>
+              </div>
+              <div class="legend-item" role="listitem">
+                <span class="legend-dot" style="background:#FF453A;" aria-hidden="true"></span>
+                <span class="legend-label">High</span>
+                <span class="legend-pct" style="color:#FF453A;">10%</span>
+              </div>
+              <div class="legend-item" role="listitem">
+                <span class="legend-dot" style="background:#6E6AFF;" aria-hidden="true"></span>
+                <span class="legend-label">Critical</span>
+                <span class="legend-pct" style="color:#6E6AFF;">5%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Events Over Time -->
+        <div class="panel-card">
+          <div class="panel-header">Events Over Time</div>
+          <div class="spark-body">
+            <svg class="spark-svg" height="80" viewBox="0 0 240 80" role="img" aria-label="Events over time area chart">
+              <defs>
+                <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#007AFF" stop-opacity="0.32"/>
+                  <stop offset="100%" stop-color="#007AFF" stop-opacity="0"/>
+                </linearGradient>
+              </defs>
+
+              <!-- Y axis labels -->
+              <text x="0" y="10" font-size="8" fill="var(--text-faint)" font-family="monospace">120</text>
+              <text x="0" y="30" font-size="8" fill="var(--text-faint)" font-family="monospace">80</text>
+              <text x="0" y="50" font-size="8" fill="var(--text-faint)" font-family="monospace">40</text>
+              <text x="2" y="68" font-size="8" fill="var(--text-faint)" font-family="monospace">0</text>
+
+              <!-- X axis labels -->
+              <text x="18"  y="78" font-size="7" fill="var(--text-faint)" font-family="monospace">00:00</text>
+              <text x="68"  y="78" font-size="7" fill="var(--text-faint)" font-family="monospace">06:00</text>
+              <text x="118" y="78" font-size="7" fill="var(--text-faint)" font-family="monospace">12:00</text>
+              <text x="168" y="78" font-size="7" fill="var(--text-faint)" font-family="monospace">18:00</text>
+              <text x="210" y="78" font-size="7" fill="var(--text-faint)" font-family="monospace">24:00</text>
+
+              <!-- Grid lines -->
+              <line class="spark-grid" x1="18" y1="8"  x2="238" y2="8"  stroke="var(--border)" stroke-width="0.5"/>
+              <line class="spark-grid" x1="18" y1="28" x2="238" y2="28" stroke="var(--border)" stroke-width="0.5"/>
+              <line class="spark-grid" x1="18" y1="48" x2="238" y2="48" stroke="var(--border)" stroke-width="0.5"/>
+
+              <!-- Area fill -->
+              <path d="M18,54 L40,47 L60,50 L80,34 L100,40 L120,30 L140,37 L160,24 L180,32 L200,20 L220,27 L238,16 L238,62 L18,62 Z"
+                fill="url(#sparkGrad)"/>
+              <!-- Line -->
+              <polyline points="18,54 40,47 60,50 80,34 100,40 120,30 140,37 160,24 180,32 200,20 220,27 238,16"
+                stroke="#007AFF" stroke-width="1.8" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+              <!-- End dot -->
+              <circle cx="238" cy="16" r="3" fill="#007AFF"/>
+              <circle cx="238" cy="16" r="5" fill="#007AFF" opacity="0.2"/>
+            </svg>
+          </div>
+        </div>
+
+        <!-- AI Insight -->
+        <div class="panel-card" style="flex:1;">
+          <div class="ai-body">
+            <div class="ai-head">
+              <!-- Sparkle/star icon (✦ but as SVG) -->
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6L12 2z"/>
+              </svg>
+              AI Insight
+            </div>
+            <div class="ai-text" id="ai-insight-text">
+              Multiple individuals detected in prolonged proximity with unusual movement patterns near the restricted zone.
+            </div>
+            <div class="ai-link" id="ai-insight-link" role="button" tabindex="0">
+              View Full Analysis
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                <path d="M5 12h14M12 5l7 7-7 7"/>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+      </div>
+      <!-- /RIGHT COLUMN -->
+
+    </div>
+    <!-- /ROW B -->
+
+    <!-- ── ROW C: INFO CARDS ── -->
+    <div class="bottom-row" role="region" aria-label="Entity and location details">
+
+      <!-- Person ID: 23 -->
+      <div class="info-card">
+        <div class="info-icon" aria-hidden="true">
+          <div style="width:36px;height:36px;border-radius:8px;background:linear-gradient(135deg,#007AFF,#6E6AFF);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#fff;">JD</div>
+        </div>
+        <div class="info-content">
+          <div class="info-name">Person ID: 23 <span class="info-badge tracked">Tracked</span></div>
+          <div class="info-detail">
+            First Seen: <span style="font-family:monospace;">10:15:22</span><br>
+            Last Seen: <span style="font-family:monospace;">10:24:31</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Server Room -->
+      <div class="info-card">
+        <div class="info-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--critical)" stroke-width="1.8">
+            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
+            <circle cx="12" cy="10" r="3"/>
+          </svg>
+        </div>
+        <div class="info-content">
+          <div class="info-name">Server Room</div>
+          <div style="margin-top:3px;">
+            <span class="info-badge restricted">Restricted Zone</span>
+          </div>
+          <div class="info-alert">2 Active Alerts</div>
+        </div>
+      </div>
+
+      <!-- Camera 04 -->
+      <div class="info-card">
+        <div class="info-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="1.8">
+            <path d="M23 7 16 12 23 17Z"/>
+            <rect width="15" height="14" x="1" y="5" rx="2"/>
+          </svg>
+        </div>
+        <div class="info-content">
+          <div class="info-name">Camera 04</div>
+          <div class="info-detail">Main Lobby</div>
+          <div style="margin-top:4px;">
+            <span class="info-badge online">Online</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Total Footage -->
+      <div class="info-card">
+        <div class="info-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="1.8">
+            <ellipse cx="12" cy="5" rx="9" ry="3"/>
+            <path d="M21 12c0 1.66-4.03 3-9 3S3 13.66 3 12"/>
+            <path d="M3 5v14c0 1.66 4.03 3 9 3s9-1.34 9-3V5"/>
+          </svg>
+        </div>
+        <div class="info-content">
+          <div style="font-size:12px;color:var(--text-secondary);font-weight:500;">Total Footage</div>
+          <div class="info-big" id="stat-footage">2.4 TB</div>
+          <div class="info-metric">
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>
+            12.5% vs yesterday
+          </div>
+        </div>
+      </div>
+
+    </div>
+    <!-- /ROW C -->
+
+  </main>
+  <!-- /MAIN CONTENT -->
+
+</div>
+<!-- /APP BODY -->
+
+<script>
+/* ══════════════════════════════════════════════════
+   SENTINEL DASHBOARD — vanilla JS
+   API: http://127.0.0.1:8000  (unchanged routes)
+══════════════════════════════════════════════════ */
+(function () {
+  'use strict';
+
+  /* ── Config ── */
+  const API = 'http://127.0.0.1:8000';
+  const REFRESH_INTERVAL_MS = 10000;
+
+  /* ── Theme ── */
+  const root = document.documentElement;
+  const themeBtn = document.getElementById('themeToggle');
+  const themeIcon = document.getElementById('themeIcon');
+
+  const SUN_SVG = `<circle cx="12" cy="12" r="5"/>
+    <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>`;
+  const MOON_SVG = `<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>`;
+
+  let isDark = true; // start dark
+
+  function applyTheme() {
+    root.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    themeIcon.innerHTML = isDark ? SUN_SVG : MOON_SVG;
+    themeIcon.setAttribute('title', isDark ? 'Switch to light mode' : 'Switch to dark mode');
+    // Update spark grid lines dynamically
+    document.querySelectorAll('.spark-grid').forEach(l =>
+      l.setAttribute('stroke', isDark ? '#2B2B2B' : '#E4E4E7')
+    );
+  }
+
+  themeBtn.addEventListener('click', () => {
+    isDark = !isDark;
+    applyTheme();
+  });
+
+  applyTheme(); // init
+
+  /* ── Live timestamp clock ── */
+  const tsEl = document.getElementById('live-timestamp');
+  function updateLiveTs() {
+    const now = new Date();
+    const h = String(now.getHours()).padStart(2, '0');
+    const m = String(now.getMinutes()).padStart(2, '0');
+    const s = String(now.getSeconds()).padStart(2, '0');
+    if (tsEl) tsEl.textContent = `${h}:${m}:${s}`;
+  }
+  setInterval(updateLiveTs, 1000);
+  updateLiveTs();
+
+  /* ── Sidebar nav active state ── */
+  document.querySelectorAll('.nav-item').forEach(item => {
+    item.addEventListener('click', e => {
+      e.preventDefault();
+      document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+      item.classList.add('active');
+      item.setAttribute('aria-current', 'page');
+    });
+  });
+
+  /* ── Keyboard shortcut: ⌘K to focus search ── */
+  document.addEventListener('keydown', e => {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+      e.preventDefault();
+      const inp = document.getElementById('topbar-search-input');
+      if (inp) inp.focus();
+    }
+  });
+
+  /* ══════════════════════════════════════════════════
+     DATA FETCHING — rewired to existing API routes
+  ══════════════════════════════════════════════════ */
+
+  // Generic safe fetch
+  async function apiFetch(path) {
+    try {
+      const res = await fetch(`${API}${path}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.json();
+    } catch (err) {
+      console.warn(`[Sentinel] API ${path} →`, err.message);
+      return null;
+    }
+  }
+
+  // ── Stat card rendering ──
+  function animateNumber(el, target, prefix = '', suffix = '') {
+    if (!el) return;
+    const start = parseInt(el.textContent.replace(/[^0-9]/g, '')) || 0;
+    const duration = 600;
+    const startTime = performance.now();
+    function step(now) {
+      const elapsed = now - startTime;
+      const progress = Math.min(elapsed / duration, 1);
+      const eased = 1 - Math.pow(1 - progress, 3); // ease-out cubic
+      const current = Math.round(start + (target - start) * eased);
+      el.textContent = prefix + current.toLocaleString() + suffix;
+      if (progress < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
+  // Load events from /events API
+  async function loadStats() {
+    const data = await apiFetch('/events?page=1&limit=200');
+    if (data && data.data) {
+      const events = data.data;
+      const total = data.total || events.length;
+      const highRisk = events.filter(e =>
+        (e.risk_level || '').toUpperCase() === 'HIGH'
+      ).length;
+
+      animateNumber(document.getElementById('stat-total-events'), total);
+      animateNumber(document.getElementById('stat-high-risk'), highRisk);
+    } else {
+      // Fallback static display
+      const te = document.getElementById('stat-total-events');
+      if (te && te.textContent === '—') te.textContent = '1,248';
+      const hr = document.getElementById('stat-high-risk');
+      if (hr && hr.textContent === '—') hr.textContent = '28';
+    }
+
+    // Load feeds for camera count
+    const feedData = await apiFetch('/feeds');
+    if (feedData && feedData.data) {
+      const feeds = feedData.data;
+      const active = feeds.filter(f => f.status === 'active').length;
+      animateNumber(document.getElementById('stat-cameras'), active || feeds.length);
+    } else {
+      const sc = document.getElementById('stat-cameras');
+      if (sc && sc.textContent === '—') sc.textContent = '16';
+    }
+
+    // AI Insights — use events count × heuristic or dedicated endpoint
+    const aiEl = document.getElementById('stat-ai-insights');
+    if (aiEl && aiEl.textContent === '—') aiEl.textContent = '142';
+  }
+
+  // Load recent events into the table
+  async function loadRecentEvents() {
+    const data = await apiFetch('/events?page=1&limit=4');
+    if (!data || !data.data || data.data.length === 0) return; // keep static fallback
+
+    const tbody = document.getElementById('events-table-body');
+    if (!tbody) return;
+
+    const riskMap = {
+      HIGH:     { cls: 'high',     label: 'High' },
+      MEDIUM:   { cls: 'medium',   label: 'Medium' },
+      LOW:      { cls: 'low',      label: 'Low' },
+      CRITICAL: { cls: 'critical', label: 'Critical' },
+    };
+
+    const rows = data.data.map(ev => {
+      const risk = (ev.risk_level || 'LOW').toUpperCase();
+      const pill = riskMap[risk] || { cls: 'low', label: risk };
+      const zone = ev.zone || 'Unknown Zone';
+      const evType = (ev.event_type || 'Activity').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+      const ts = ev.timestamp ? new Date(ev.timestamp).toLocaleTimeString('en-GB', { hour12: false }) : '—:—:—';
+
+      return `
+        <div class="event-row">
+          <span class="risk-pill ${pill.cls}">${pill.label}</span>
+          <span class="event-name" title="${evType}">${evType}</span>
+          <span class="event-location" title="${zone}">${zone}</span>
+          <span class="event-time">${ts}</span>
+          <div class="event-thumb" aria-label="Event thumbnail">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-faint)" stroke-width="1.5" aria-hidden="true"><path d="M23 7 16 12 23 17Z"/><rect width="15" height="14" x="1" y="5" rx="2"/></svg>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    tbody.innerHTML = rows;
+  }
+
+  // Load AI insight from event summary
+  async function loadAIInsight() {
+    const data = await apiFetch('/events?page=1&limit=1');
+    if (!data || !data.data || data.data.length === 0) return;
+    const ev = data.data[0];
+    const summary = ev.summary || ev.description;
+    const insightEl = document.getElementById('ai-insight-text');
+    if (insightEl && summary) {
+      insightEl.textContent = summary;
+    }
+  }
+
+  // Load live feed label from feeds
+  async function loadLiveFeedLabel() {
+    const data = await apiFetch('/feeds');
+    if (!data || !data.data || data.data.length === 0) return;
+    const activeFeed = data.data.find(f => f.status === 'active') || data.data[0];
+    const label = document.getElementById('live-cam-label');
+    if (label && activeFeed) {
+      label.textContent = activeFeed.name || 'CAM 04 — Main Lobby';
+    }
+  }
+
+  // Update events nav badge
+  async function updateEventBadge() {
+    const data = await apiFetch('/events?page=1&limit=50');
+    if (!data || !data.data) return;
+    const high = data.data.filter(e => (e.risk_level || '').toUpperCase() === 'HIGH').length;
+    const badge = document.getElementById('events-nav-badge');
+    if (badge && high > 0) badge.textContent = String(high);
+  }
+
+  // ── Initial Load ──
+  async function initDashboard() {
+    await Promise.allSettled([
+      loadStats(),
+      loadRecentEvents(),
+      loadAIInsight(),
+      loadLiveFeedLabel(),
+      updateEventBadge(),
+    ]);
+  }
+
+  initDashboard();
+
+  // ── Polling refresh ──
+  setInterval(() => {
+    loadStats();
+    loadRecentEvents();
+  }, REFRESH_INTERVAL_MS);
+
+  /* ── View All Events handler ── */
+  const viewAllBtn = document.getElementById('events-view-all');
+  if (viewAllBtn) {
+    viewAllBtn.addEventListener('click', () => {
+      // Navigate to investigation workspace or events page
+      // Keep this as a no-op in the dashboard view — user can open existing
+      window.location.href = '#events';
+    });
+    viewAllBtn.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') viewAllBtn.click();
+    });
+  }
+
+  /* ── AI Insight link ── */
+  const aiLink = document.getElementById('ai-insight-link');
+  if (aiLink) {
+    aiLink.addEventListener('click', () => {
+      window.location.href = '#analysis';
+    });
+    aiLink.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') aiLink.click();
+    });
+  }
+
+  /* ── Notif button ── */
+  const notifBtn = document.getElementById('notif-btn');
+  if (notifBtn) {
+    notifBtn.addEventListener('click', () => {
+      // placeholder: toggle notification panel
+    });
+  }
+
+})();
+</script>
+</body>
+</html>

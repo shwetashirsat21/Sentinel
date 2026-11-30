@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sentinel Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* ── TOKENS ─────────────────────────────────────────── */
+:root,[data-theme="dark"]{
+  --bg:#0F0F10;
+  --surface:#171717;
+  --elevated:#1F1F1F;
+  --border:#2B2B2B;
+  --border-subtle:rgba(255,255,255,0.06);
+  --text:#FFFFFF;
+  --text-secondary:#A1A1AA;
+  --text-faint:#52525b;
+  --accent:#007AFF;
+  --ai-accent:#6E6AFF;
+  --success:#30D158;
+  --warning:#FF9F0A;
+  --critical:#FF453A;
+  --shadow:0 1px 3px rgba(0,0,0,0.4),0 4px 16px rgba(0,0,0,0.3);
+  --shadow-sm:0 1px 2px rgba(0,0,0,0.3);
+  --radius:10px;
+  --radius-sm:6px;
+  --sidebar-w:200px;
+}
+[data-theme="light"]{
+  --bg:#F2F2F7;
+  --surface:#FFFFFF;
+  --elevated:#F9F9F9;
+  --border:#E4E4E7;
+  --border-subtle:rgba(0,0,0,0.06);
+  --text:#09090B;
+  --text-secondary:#71717A;
+  --text-faint:#A1A1AA;
+  --shadow:0 1px 3px rgba(0,0,0,0.08),0 4px 16px rgba(0,0,0,0.06);
+  --shadow-sm:0 1px 2px rgba(0,0,0,0.06);
+}
+
+/* ── RESET ──────────────────────────────────────────── */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+html{-webkit-font-smoothing:antialiased;font-size:14px;}
+body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--text);height:100vh;overflow:hidden;display:flex;flex-direction:column;}
+img{display:block;max-width:100%;}
+button{cursor:pointer;border:none;background:none;font:inherit;color:inherit;}
+svg{display:block;flex-shrink:0;}
+
+/* ── TOPBAR ─────────────────────────────────────────── */
+.topbar{
+  height:52px;background:var(--surface);border-bottom:1px solid var(--border);
+  display:flex;align-items:center;padding:0 20px;gap:16px;flex-shrink:0;
+  position:relative;z-index:50;
+}
+.topbar-logo{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--text);}
+.topbar-logo svg{flex-shrink:0;}
+.topbar-logo-text{font-size:16px;font-weight:700;letter-spacing:-0.3px;}
+.topbar-search{
+  flex:1;max-width:340px;margin-left:16px;
+  background:var(--elevated);border:1px solid var(--border);border-radius:var(--radius-sm);
+  display:flex;align-items:center;gap:8px;padding:0 10px;height:32px;
+  color:var(--text-secondary);font-size:13px;
+}
+.topbar-search input{background:none;border:none;outline:none;flex:1;font:inherit;color:var(--text);font-size:13px;}
+.topbar-search input::placeholder{color:var(--text-secondary);}
+.topbar-kbd{font-size:10px;background:var(--border);padding:1px 5px;border-radius:4px;color:var(--text-faint);}
+.topbar-spacer{flex:1;}
+.topbar-actions{display:flex;align-items:center;gap:4px;}
+.icon-btn{
+  width:34px;height:34px;border-radius:var(--radius-sm);
+  display:flex;align-items:center;justify-content:center;
+  color:var(--text-secondary);transition:background 150ms;position:relative;
+}
+.icon-btn:hover{background:var(--elevated);color:var(--text);}
+.notif-badge{
+  position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;
+  background:var(--critical);border:1.5px solid var(--surface);
+}
+.topbar-user{
+  display:flex;align-items:center;gap:8px;padding:4px 8px;
+  border-radius:var(--radius-sm);cursor:pointer;transition:background 150ms;
+}
+.topbar-user:hover{background:var(--elevated);}
+.user-avatar{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#6E6AFF,#007AFF);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:#fff;}
+.topbar-divider{width:1px;height:20px;background:var(--border);margin:0 4px;}
+
+/* ── LAYOUT ─────────────────────────────────────────── */
+.app-body{display:flex;flex:1;overflow:hidden;}
+
+/* ── SIDEBAR ────────────────────────────────────────── */
+.sidebar{
+  width:var(--sidebar-w);background:var(--surface);border-right:1px solid var(--border);
+  display:flex;flex-direction:column;padding:12px 8px;gap:2px;flex-shrink:0;overflow-y:auto;
+}
+.nav-item{
+  display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:var(--radius-sm);
+  color:var(--text-secondary);font-size:13px;font-weight:500;cursor:pointer;
+  transition:background 150ms,color 150ms;text-decoration:none;
+}
+.nav-item:hover{background:var(--elevated);color:var(--text);}
+.nav-item.active{background:rgba(0,122,255,0.12);color:var(--accent);}
+.nav-item svg{width:16px;height:16px;}
+.nav-section{font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-faint);padding:12px 10px 4px;margin-top:4px;}
+.nav-badge{margin-left:auto;background:var(--critical);color:#fff;font-size:10px;font-weight:600;padding:1px 6px;border-radius:10px;}
+.nav-badge.warn{background:var(--warning);}
+
+/* ── MAIN ───────────────────────────────────────────── */
+.main{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px;}
+
+/* ── STAT CARDS ─────────────────────────────────────── */
+.stat-row{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;}
+.stat-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;box-shadow:var(--shadow-sm);}
+.stat-label{font-size:12px;color:var(--text-secondary);font-weight:500;margin-bottom:6px;}
+.stat-value{font-size:26px;font-weight:700;line-height:1;letter-spacing:-0.5px;}
+.stat-change{font-size:11px;margin-top:5px;display:flex;align-items:center;gap:3px;}
+.stat-change.up{color:var(--success);}
+.stat-change.up-warn{color:var(--critical);}
+.stat-online{font-size:12px;color:var(--success);font-weight:500;margin-top:5px;display:flex;align-items:center;gap:4px;}
+.stat-online::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--success);box-shadow:0 0 6px var(--success);}
+
+/* ── MID ROW ─────────────────────────────────────────── */
+.mid-row{display:grid;grid-template-columns:1fr 280px;gap:10px;}
+
+/* ── LIVE FEED ───────────────────────────────────────── */
+.live-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow-sm);}
+.live-header{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--border);}
+.live-title{font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px;}
+.live-dot{width:7px;height:7px;border-radius:50%;background:var(--success);box-shadow:0 0 6px var(--success);}
+.live-badge{font-size:10px;font-weight:700;color:var(--success);letter-spacing:.06em;}
+.live-cam{font-size:11px;color:var(--text-secondary);}
+.live-viewport{position:relative;aspect-ratio:16/9;background:#000;overflow:hidden;}
+.live-viewport img{width:100%;height:100%;object-fit:cover;opacity:0.85;}
+.live-overlay{position:absolute;inset:0;}
+/* Bounding boxes */
+.bbox{position:absolute;border:2px solid;border-radius:3px;}
+.bbox-tag{position:absolute;top:-22px;left:0;font-size:9px;font-weight:700;font-family:monospace;padding:2px 6px;border-radius:3px;white-space:nowrap;}
+.live-ts{position:absolute;bottom:10px;right:12px;font-size:11px;font-family:monospace;color:rgba(255,255,255,0.7);background:rgba(0,0,0,0.5);padding:2px 8px;border-radius:4px;}
+
+/* ── EVENTS TABLE ────────────────────────────────────── */
+.events-section{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-sm);}
+.events-header{padding:10px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;}
+.events-title{font-size:13px;font-weight:600;}
+.events-all{font-size:11px;color:var(--accent);cursor:pointer;}
+.event-row{display:grid;grid-template-columns:70px 1fr 100px 60px 56px;align-items:center;gap:8px;padding:8px 14px;border-bottom:1px solid var(--border-subtle);font-size:12px;}
+.event-row:last-child{border-bottom:none;}
+.risk-pill{font-size:10px;font-weight:600;padding:2px 8px;border-radius:20px;text-align:center;}
+.risk-pill.high{background:rgba(255,69,58,0.15);color:var(--critical);}
+.risk-pill.medium{background:rgba(255,159,10,0.15);color:var(--warning);}
+.risk-pill.low{background:rgba(48,209,88,0.15);color:var(--success);}
+.event-thumb{width:48px;height:32px;border-radius:4px;object-fit:cover;background:var(--elevated);}
+.event-thumb-placeholder{width:48px;height:32px;border-radius:4px;background:var(--elevated);display:flex;align-items:center;justify-content:center;}
+.event-time{font-family:monospace;color:var(--text-secondary);}
+.event-location{color:var(--text-secondary);}
+
+/* ── RIGHT COLUMN ────────────────────────────────────── */
+.right-col{display:flex;flex-direction:column;gap:10px;}
+.panel-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-sm);overflow:hidden;}
+.panel-header{padding:10px 14px;border-bottom:1px solid var(--border);font-size:13px;font-weight:600;}
+
+/* ── DONUT ───────────────────────────────────────────── */
+.donut-body{padding:14px;display:flex;align-items:center;gap:16px;}
+.donut-wrap{position:relative;width:90px;height:90px;flex-shrink:0;}
+.donut-wrap svg{transform:rotate(-90deg);}
+.donut-legend{display:flex;flex-direction:column;gap:6px;flex:1;}
+.legend-item{display:flex;align-items:center;gap:6px;font-size:11px;}
+.legend-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;}
+.legend-label{flex:1;color:var(--text-secondary);}
+.legend-pct{font-weight:600;font-family:monospace;}
+
+/* ── SPARKLINE ───────────────────────────────────────── */
+.spark-body{padding:10px 14px 12px;}
+.spark-title{font-size:11px;color:var(--text-secondary);margin-bottom:8px;}
+.spark-svg{width:100%;overflow:visible;}
+
+/* ── AI INSIGHT ──────────────────────────────────────── */
+.ai-insight{padding:14px;}
+.ai-insight-head{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--ai-accent);margin-bottom:8px;}
+.ai-insight-text{font-size:12px;color:var(--text-secondary);line-height:1.6;}
+.ai-link{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--ai-accent);margin-top:8px;cursor:pointer;}
+
+/* ── SYSTEM STATUS ───────────────────────────────────── */
+.status-body{padding:10px 14px 12px;}
+.status-row{display:flex;align-items:center;justify-content:space-between;font-size:12px;}
+.status-ok{color:var(--success);font-weight:500;display:flex;align-items:center;gap:4px;}
+.status-ok::before{content:'';width:5px;height:5px;border-radius:50%;background:var(--success);box-shadow:0 0 5px var(--success);}
+.status-sub{font-size:11px;color:var(--text-faint);margin-top:2px;}
+.mini-spark{width:80px;height:24px;}
+
+/* ── BOTTOM ROW ──────────────────────────────────────── */
+.bottom-row{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;}
+.info-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;box-shadow:var(--shadow-sm);display:flex;align-items:flex-start;gap:12px;}
+.info-icon{width:36px;height:36px;border-radius:8px;background:var(--elevated);display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+.info-content{flex:1;min-width:0;}
+.info-name{font-size:13px;font-weight:600;}
+.info-badge{display:inline-flex;align-items:center;font-size:10px;font-weight:600;padding:1px 8px;border-radius:20px;margin-left:6px;vertical-align:middle;}
+.info-badge.tracked{background:rgba(0,122,255,0.15);color:var(--accent);}
+.info-badge.restricted{background:rgba(255,69,58,0.15);color:var(--critical);}
+.info-badge.online{background:rgba(48,209,88,0.15);color:var(--success);}
+.info-detail{font-size:11px;color:var(--text-secondary);margin-top:3px;line-height:1.5;}
+.info-alert{font-size:11px;color:var(--critical);font-weight:500;margin-top:3px;}
+.info-big{font-size:22px;font-weight:700;letter-spacing:-0.5px;}
+.info-metric{font-size:11px;color:var(--success);margin-top:2px;display:flex;align-items:center;gap:3px;}
+
+/* ── THEME TOGGLE ────────────────────────────────────── */
+.theme-toggle-btn{
+  width:34px;height:34px;border-radius:var(--radius-sm);
+  display:flex;align-items:center;justify-content:center;
+  color:var(--text-secondary);transition:background 150ms,color 150ms;
+}
+.theme-toggle-btn:hover{background:var(--elevated);color:var(--text);}
+
+/* ── SCROLLBAR ───────────────────────────────────────── */
+::-webkit-scrollbar{width:4px;height:4px;}
+::-webkit-scrollbar-track{background:transparent;}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px;}
+</style>
+</head>
+<body>
+
+<!-- ═══ TOPBAR ═══ -->
+<header class="topbar">
+  <a class="topbar-logo" href="#">
+    <!-- S logo mark -->
+    <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+      <rect width="32" height="32" rx="8" fill="#007AFF"/>
+      <path d="M10 11.5C10 10.12 11.12 9 12.5 9h7C20.88 9 22 10.12 22 11.5v.5c0 1.38-1.12 2.5-2.5 2.5h-3C15.12 14.5 14 15.62 14 17v.5C14 18.88 15.12 20 16.5 20H22" stroke="white" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+    <span class="topbar-logo-text">SENTINEL</span>
+  </a>
+  <div class="topbar-search">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+    <input type="text" placeholder="Search events, people, locations...">
+    <span class="topbar-kbd">⌘K</span>
+  </div>
+  <div class="topbar-spacer"></div>
+  <div class="topbar-actions">
+    <button class="theme-toggle-btn" id="themeToggle" title="Toggle theme">
+      <svg id="themeIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <circle cx="12" cy="12" r="5"/>
+        <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+      </svg>
+    </button>
+    <div class="topbar-divider"></div>
+    <button class="icon-btn">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+      <span class="notif-badge"></span>
+    </button>
+    <div class="topbar-divider"></div>
+    <div class="topbar-user">
+      <div class="user-avatar">JD</div>
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+    </div>
+  </div>
+</header>
+
+<!-- ═══ APP BODY ═══ -->
+<div class="app-body">
+
+  <!-- ═══ SIDEBAR ═══ -->
+  <nav class="sidebar">
+    <a class="nav-item active" href="#">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+      Dashboard
+    </a>
+    <a class="nav-item" href="#">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M23 7 16 12 23 17Z"/><rect width="15" height="14" x="1" y="5" rx="2"/></svg>
+      Live Monitor
+    </a>
+    <a class="nav-item" href="#">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>
+      Events
+      <span class="nav-badge">3</span>
+    </a>
+    <a class="nav-item" href="#">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+      Investigations
+    </a>
+    <a class="nav-item" href="#">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      People
+    </a>
+    <a class="nav-item" href="#">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 10h4.764a2 2 0 0 1 1.789 2.894l-3.5 7A2 2 0 0 1 16.263 21h-4.017a2 2 0 0 1-2-1.99V13a2 2 0 0 0-.272-1.018L7 5.264A2 2 0 0 0 5.382 4.5H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2.764M15 3v7"/></svg>
+      Cameras
+    </a>
+    <a class="nav-item" href="#">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+      Search
+    </a>
+    <a class="nav-item" href="#">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+      Alerts
+      <span class="nav-badge warn">1</span>
+    </a>
+    <a class="nav-item" href="#">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>
+      Analytics
+    </a>
+    <a class="nav-item" href="#" style="margin-top:auto;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M4.93 4.93a10 10 0 0 0 0 14.14"/></svg>
+      Settings
+    </a>
+  </nav>
+
+  <!-- ═══ MAIN ═══ -->
+  <main class="main">
+
+    <!-- STAT ROW -->
+    <div class="stat-row">
+      <div class="stat-card">
+        <div class="stat-label">Total Events</div>
+        <div class="stat-value">1,248</div>
+        <div class="stat-change up">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m18 15-6-6-6 6"/></svg>
+          12.5% vs yesterday
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">High Risk Events</div>
+        <div class="stat-value" style="color:var(--critical);">28</div>
+        <div class="stat-change up-warn">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m18 15-6-6-6 6"/></svg>
+          27.3% vs yesterday
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Active Cameras</div>
+        <div class="stat-value">16</div>
+        <div class="stat-online">Online</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">AI Insights</div>
+        <div class="stat-value" style="color:var(--ai-accent);">142</div>
+        <div class="stat-change up" style="color:var(--ai-accent);">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m18 15-6-6-6 6"/></svg>
+          18.2% vs yesterday
+        </div>
+      </div>
+    </div>
+
+    <!-- MID ROW: feed + right column -->
+    <div class="mid-row">
+      <!-- LEFT: live feed + events -->
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <div class="live-card">
+          <div class="live-header">
+            <div class="live-title">
+              Live Feed
+              <span class="live-dot"></span>
+              <span class="live-badge">LIVE</span>
+            </div>
+            <div class="live-cam">CAM 04 — Main Lobby</div>
+          </div>
+          <div class="live-viewport">
+            <!-- CCTV background using a generated dark scene -->
+            <svg width="100%" height="100%" viewBox="0 0 790 444" style="position:absolute;inset:0;" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice">
+              <!-- Floor -->
+              <rect width="790" height="444" fill="#0a0c10"/>
+              <!-- Ceiling/walls -->
+              <rect x="0" y="0" width="790" height="160" fill="#111418"/>
+              <!-- Perspective floor lines -->
+              <line x1="395" y1="160" x2="0" y2="444" stroke="#1a1e24" stroke-width="1"/>
+              <line x1="395" y1="160" x2="790" y2="444" stroke="#1a1e24" stroke-width="1"/>
+              <line x1="395" y1="160" x2="130" y2="444" stroke="#161a20" stroke-width="0.5"/>
+              <line x1="395" y1="160" x2="660" y2="444" stroke="#161a20" stroke-width="0.5"/>
+              <line x1="395" y1="160" x2="265" y2="444" stroke="#161a20" stroke-width="0.5"/>
+              <line x1="395" y1="160" x2="525" y2="444" stroke="#161a20" stroke-width="0.5"/>
+              <!-- Horizontal floor lines -->
+              <line x1="0" y1="260" x2="790" y2="260" stroke="#151820" stroke-width="0.5"/>
+              <line x1="0" y1="320" x2="790" y2="320" stroke="#151820" stroke-width="0.5"/>
+              <line x1="0" y1="380" x2="790" y2="380" stroke="#151820" stroke-width="0.5"/>
+              <!-- Left wall window/door -->
+              <rect x="30" y="80" width="120" height="140" fill="#0e1218" stroke="#1e2430" stroke-width="1"/>
+              <rect x="40" y="90" width="50" height="120" fill="#0d1015" stroke="#1a2030" stroke-width="0.5"/>
+              <rect x="100" y="90" width="40" height="120" fill="#0d1015" stroke="#1a2030" stroke-width="0.5"/>
+              <!-- Right wall window -->
+              <rect x="640" y="60" width="140" height="160" fill="#131820" stroke="#1e2430" stroke-width="1" opacity="0.8"/>
+              <!-- Plants left -->
+              <ellipse cx="80" cy="320" rx="30" ry="15" fill="#0a120a" opacity="0.8"/>
+              <rect x="72" y="200" width="16" height="120" fill="#0d160d" opacity="0.6"/>
+              <ellipse cx="80" cy="195" rx="28" ry="35" fill="#0f1f0f" opacity="0.7"/>
+              <!-- Plants right -->
+              <ellipse cx="710" cy="310" rx="28" ry="14" fill="#0a120a" opacity="0.8"/>
+              <rect x="703" y="205" width="14" height="105" fill="#0d160d" opacity="0.6"/>
+              <ellipse cx="710" cy="200" rx="25" ry="32" fill="#0f1f0f" opacity="0.7"/>
+              <!-- Persons (silhouettes) -->
+              <!-- Person 1 - far left walking -->
+              <g opacity="0.9">
+                <ellipse cx="195" cy="260" rx="14" ry="10" fill="#1a1e24"/>
+                <rect x="183" y="195" width="24" height="66" rx="4" fill="#181c22"/>
+                <ellipse cx="195" cy="188" rx="14" ry="16" fill="#1c2028"/>
+                <!-- legs -->
+                <rect x="186" y="258" width="8" height="30" rx="3" fill="#181c22" transform="rotate(-8,190,262)"/>
+                <rect x="199" y="258" width="8" height="30" rx="3" fill="#181c22" transform="rotate(8,203,262)"/>
+              </g>
+              <!-- Person 2 - center tracked -->
+              <g opacity="0.95">
+                <ellipse cx="355" cy="310" rx="18" ry="12" fill="#1a1e26"/>
+                <rect x="338" y="225" width="34" height="86" rx="5" fill="#191d25"/>
+                <ellipse cx="355" cy="216" rx="18" ry="20" fill="#1c2030"/>
+                <rect x="341" y="308" width="10" height="40" rx="3" fill="#181d24" transform="rotate(-10,346,315)"/>
+                <rect x="358" y="308" width="10" height="40" rx="3" fill="#181d24" transform="rotate(10,363,315)"/>
+              </g>
+              <!-- Person 3 - right tracked -->
+              <g opacity="0.92">
+                <ellipse cx="510" cy="295" rx="16" ry="11" fill="#1a1e24"/>
+                <rect x="495" y="218" width="30" height="78" rx="4" fill="#191c24"/>
+                <ellipse cx="510" cy="210" rx="16" ry="18" fill="#1d2030"/>
+                <rect x="498" y="293" width="9" height="36" rx="3" fill="#181c22" transform="rotate(-6,502,298)"/>
+                <rect x="513" y="293" width="9" height="36" rx="3" fill="#181c22" transform="rotate(6,517,298)"/>
+              </g>
+              <!-- Person 4 - far right background -->
+              <g opacity="0.6">
+                <ellipse cx="660" cy="265" rx="11" ry="7" fill="#181c22"/>
+                <rect x="651" y="205" width="18" height="60" rx="3" fill="#161a20"/>
+                <ellipse cx="660" cy="198" rx="11" ry="13" fill="#1a1e28"/>
+              </g>
+              <!-- Ground subtle gradient overlay -->
+              <rect x="0" y="300" width="790" height="144" fill="url(#floorGrad)" opacity="0.3"/>
+              <defs>
+                <linearGradient id="floorGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#000" stop-opacity="0"/>
+                  <stop offset="100%" stop-color="#000" stop-opacity="0.5"/>
+                </linearGradient>
+              </defs>
+            </svg>
+            <!-- Bounding boxes overlay -->
+            <div class="live-overlay">
+              <!-- Person 2 bbox - blue tracked -->
+              <div class="bbox" style="left:40%;top:42%;width:9%;height:44%;border-color:#007AFF;">
+                <div class="bbox-tag" style="background:#007AFF;color:#fff;">ID: 23</div>
+              </div>
+              <!-- Person 3 bbox - purple tracked -->
+              <div class="bbox" style="left:60%;top:46%;width:8%;height:38%;border-color:#6E6AFF;">
+                <div class="bbox-tag" style="background:#6E6AFF;color:#fff;">ID: 47</div>
+              </div>
+            </div>
+            <div class="live-ts">10:24:35</div>
+          </div>
+        </div>
+
+        <!-- SYSTEM STATUS + EVENTS in same column -->
+        <div style="display:grid;grid-template-columns:240px 1fr;gap:10px;">
+          <!-- System Status -->
+          <div class="panel-card">
+            <div class="panel-header">System Status</div>
+            <div class="status-body">
+              <div class="status-row">
+                <div>
+                  <div class="status-ok">All Systems Operational</div>
+                  <div class="status-sub">12/12 Services</div>
+                </div>
+                <svg class="mini-spark" viewBox="0 0 80 24" fill="none">
+                  <polyline points="0,18 12,14 22,16 32,10 42,12 52,6 62,8 72,4 80,6" stroke="#30D158" stroke-width="1.5" fill="none" stroke-linejoin="round"/>
+                </svg>
+              </div>
+            </div>
+          </div>
+          <!-- Recent Events -->
+          <div class="events-section">
+            <div class="events-header">
+              <div class="events-title">Recent Events</div>
+              <div class="events-all">View all →</div>
+            </div>
+            <div class="event-row">
+              <span class="risk-pill high">High</span>
+              <span>Loitering in Restricted Area</span>
+              <span class="event-location">Server Room</span>
+              <span class="event-time">10:24:31</span>
+              <div class="event-thumb-placeholder"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#52525b" stroke-width="1.5"><path d="M23 7 16 12 23 17Z"/><rect width="15" height="14" x="1" y="5" rx="2"/></svg></div>
+            </div>
+            <div class="event-row">
+              <span class="risk-pill medium">Medium</span>
+              <span>Crowd Gathering</span>
+              <span class="event-location">Main Entrance</span>
+              <span class="event-time">10:21:08</span>
+              <div class="event-thumb-placeholder"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#52525b" stroke-width="1.5"><path d="M23 7 16 12 23 17Z"/><rect width="15" height="14" x="1" y="5" rx="2"/></svg></div>
+            </div>
+            <div class="event-row">
+              <span class="risk-pill low">Low</span>
+              <span>Normal Activity</span>
+              <span class="event-location">Office Floor</span>
+              <span class="event-time">10:18:45</span>
+              <div class="event-thumb-placeholder"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#52525b" stroke-width="1.5"><path d="M23 7 16 12 23 17Z"/><rect width="15" height="14" x="1" y="5" rx="2"/></svg></div>
+            </div>
+            <div class="event-row">
+              <span class="risk-pill high">High</span>
+              <span>Fall Detected</span>
+              <span class="event-location">Main Lobby</span>
+              <span class="event-time">10:15:22</span>
+              <div class="event-thumb-placeholder"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#52525b" stroke-width="1.5"><path d="M23 7 16 12 23 17Z"/><rect width="15" height="14" x="1" y="5" rx="2"/></svg></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT COLUMN -->
+      <div class="right-col">
+        <!-- Risk Distribution -->
+        <div class="panel-card">
+          <div class="panel-header">Risk Distribution</div>
+          <div class="donut-body">
+            <div class="donut-wrap">
+              <svg width="90" height="90" viewBox="0 0 90 90">
+                <!-- Low 65% -->
+                <circle cx="45" cy="45" r="34" fill="none" stroke="#30D158" stroke-width="12"
+                  stroke-dasharray="138.54 74.22" stroke-dashoffset="0"/>
+                <!-- Medium 20% -->
+                <circle cx="45" cy="45" r="34" fill="none" stroke="#FF9F0A" stroke-width="12"
+                  stroke-dasharray="42.63 170.13" stroke-dashoffset="-138.54"/>
+                <!-- High 10% -->
+                <circle cx="45" cy="45" r="34" fill="none" stroke="#FF453A" stroke-width="12"
+                  stroke-dasharray="21.36 191.4" stroke-dashoffset="-181.17"/>
+                <!-- Critical 5% -->
+                <circle cx="45" cy="45" r="34" fill="none" stroke="#6E6AFF" stroke-width="12"
+                  stroke-dasharray="10.68 202.08" stroke-dashoffset="-202.53"/>
+              </svg>
+            </div>
+            <div class="donut-legend">
+              <div class="legend-item"><span class="legend-dot" style="background:#30D158;"></span><span class="legend-label">Low</span><span class="legend-pct" style="color:#30D158;">65%</span></div>
+              <div class="legend-item"><span class="legend-dot" style="background:#FF9F0A;"></span><span class="legend-label">Medium</span><span class="legend-pct" style="color:#FF9F0A;">20%</span></div>
+              <div class="legend-item"><span class="legend-dot" style="background:#FF453A;"></span><span class="legend-label">High</span><span class="legend-pct" style="color:#FF453A;">10%</span></div>
+              <div class="legend-item"><span class="legend-dot" style="background:#6E6AFF;"></span><span class="legend-label">Critical</span><span class="legend-pct" style="color:#6E6AFF;">5%</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Events Over Time -->
+        <div class="panel-card">
+          <div class="panel-header">Events Over Time</div>
+          <div class="spark-body">
+            <svg class="spark-svg" height="70" viewBox="0 0 240 70">
+              <defs>
+                <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#007AFF" stop-opacity="0.3"/>
+                  <stop offset="100%" stop-color="#007AFF" stop-opacity="0"/>
+                </linearGradient>
+              </defs>
+              <!-- Y axis labels -->
+              <text x="0" y="10" font-size="9" fill="#52525b">120</text>
+              <text x="0" y="30" font-size="9" fill="#52525b">80</text>
+              <text x="0" y="50" font-size="9" fill="#52525b">40</text>
+              <text x="0" y="68" font-size="9" fill="#52525b">0</text>
+              <!-- X axis labels -->
+              <text x="20" y="68" font-size="8" fill="#52525b">00:00</text>
+              <text x="68" y="68" font-size="8" fill="#52525b">06:00</text>
+              <text x="116" y="68" font-size="8" fill="#52525b">12:00</text>
+              <text x="164" y="68" font-size="8" fill="#52525b">18:00</text>
+              <text x="208" y="68" font-size="8" fill="#52525b">24:00</text>
+              <!-- Grid lines -->
+              <line x1="18" y1="8" x2="238" y2="8" stroke="#2B2B2B" stroke-width="0.5"/>
+              <line x1="18" y1="28" x2="238" y2="28" stroke="#2B2B2B" stroke-width="0.5"/>
+              <line x1="18" y1="48" x2="238" y2="48" stroke="#2B2B2B" stroke-width="0.5"/>
+              <!-- Area fill -->
+              <path d="M18,52 L40,45 L60,48 L80,32 L100,38 L120,28 L140,35 L160,22 L180,30 L200,18 L220,25 L238,15 L238,58 L18,58 Z"
+                fill="url(#sparkGrad)"/>
+              <!-- Line -->
+              <polyline points="18,52 40,45 60,48 80,32 100,38 120,28 140,35 160,22 180,30 200,18 220,25 238,15"
+                stroke="#007AFF" stroke-width="1.8" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+              <!-- Dot at end -->
+              <circle cx="238" cy="15" r="3" fill="#007AFF"/>
+            </svg>
+          </div>
+        </div>
+
+        <!-- AI Insight -->
+        <div class="panel-card" style="flex:1;">
+          <div class="ai-insight">
+            <div class="ai-insight-head">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              AI Insight
+            </div>
+            <div class="ai-insight-text">
+              Multiple individuals detected in prolonged proximity with unusual movement patterns near the restricted zone.
+            </div>
+            <div class="ai-link">
+              View Full Analysis
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BOTTOM ROW -->
+    <div class="bottom-row">
+      <!-- Person -->
+      <div class="info-card">
+        <div class="info-icon">
+          <div style="width:36px;height:36px;border-radius:8px;background:linear-gradient(135deg,#007AFF,#6E6AFF);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#fff;">JD</div>
+        </div>
+        <div class="info-content">
+          <div class="info-name">Person ID: 23 <span class="info-badge tracked">Tracked</span></div>
+          <div class="info-detail">First Seen: 10:15:22<br>Last Seen: 10:24:31</div>
+        </div>
+      </div>
+      <!-- Zone -->
+      <div class="info-card">
+        <div class="info-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--critical)" stroke-width="1.8"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+        </div>
+        <div class="info-content">
+          <div class="info-name">Server Room</div>
+          <div class="info-badge restricted" style="margin-left:0;margin-top:3px;display:inline-flex;">Restricted Zone</div>
+          <div class="info-alert">2 Active Alerts</div>
+        </div>
+      </div>
+      <!-- Camera -->
+      <div class="info-card">
+        <div class="info-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="1.8"><path d="M23 7 16 12 23 17Z"/><rect width="15" height="14" x="1" y="5" rx="2"/></svg>
+        </div>
+        <div class="info-content">
+          <div class="info-name">Camera 04</div>
+          <div class="info-detail">Main Lobby</div>
+          <div class="info-badge online" style="margin-left:0;margin-top:3px;display:inline-flex;">Online</div>
+        </div>
+      </div>
+      <!-- Storage -->
+      <div class="info-card">
+        <div class="info-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="1.8"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4.03 3-9 3S3 13.66 3 12"/><path d="M3 5v14c0 1.66 4.03 3 9 3s9-1.34 9-3V5"/></svg>
+        </div>
+        <div class="info-content">
+          <div class="info-name" style="color:var(--text-secondary);font-size:12px;">Total Footage</div>
+          <div class="info-big">2.4 TB</div>
+          <div class="info-metric">
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m18 15-6-6-6 6"/></svg>
+            12.5% vs yesterday
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<script>
+(function(){
+  const root = document.documentElement;
+  const btn = document.getElementById('themeToggle');
+  const icon = document.getElementById('themeIcon');
+  let dark = true;
+  const sunSVG = '<circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>';
+  const moonSVG = '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+  // fix spark grid lines for light mode
+  function updateSparkGrid(){
+    const lines = document.querySelectorAll('.spark-svg line');
+    const theme = root.getAttribute('data-theme');
+    lines.forEach(l => l.setAttribute('stroke', theme==='light'?'#E4E4E7':'#2B2B2B'));
+  }
+  btn.addEventListener('click', function(){
+    dark = !dark;
+    root.setAttribute('data-theme', dark ? 'dark' : 'light');
+    icon.innerHTML = dark ? sunSVG : moonSVG;
+    updateSparkGrid();
+  });
+  updateSparkGrid();
+})();
+</script>
+</body>
+</html>

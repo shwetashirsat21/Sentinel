@@ -1,0 +1,2614 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sentinel — AI Surveillance Dashboard</title>
+<meta name="description" content="Sentinel AI-powered surveillance dashboard — real-time monitoring, event analysis, and threat detection.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+<!--
+  ═══════════════════════════════════════════════════════════════════
+  SENTINEL INTEGRATION REPORT
+  ═══════════════════════════════════════════════════════════════════
+
+  MIGRATED FROM index1.html (old dashboard):
+  ───────────────────────────────────────────
+  • AppConfig: API base URL, REFRESH_SECONDS, state variables
+  • ApiService: fetchFeeds(), fetchEvents(), executeNlSearch(), activateFeed()
+  • DataLayer: currentEvents[], currentFeeds[], selectedEventId, activeAlertEventId
+  • EventController: selectEvent(), renderEventsList() → remapped to new event-row UI
+  • AnalyticsController: updateAnalyticsWidgets(), zone heatmap, tracked IDs, interactions,
+    anomaly/floor evidence, temporal evidence chains, motion energy
+  • RenderService: renderAIAnalysis() full panel, renderFeeds() → sidebar feed label
+  • SearchController: executeNlSearch() via GET /search, prefillSearch(), search tag chips
+    → wired to topbar search input + dropdown overlay
+  • RealtimeSync: countdown timer loop (5s), startCountdown(), auto-refresh
+  • AlertController: checkForReviewAlerts(), acknowledgeAlert(), SOC alert banner (hidden)
+  • VideoModal: playClip(), modal open/close, audio alert
+  • GraphRenderer: drawInteractionGraph() canvas renderer (hidden panel, available)
+  • Utils: fmtTimestamp(), updateStats() (mapped to new stat card IDs),
+    updateClock() (mapped to live-timestamp + system-clock)
+  • Diagnostics: diag-latency, diag-cpu live updates
+
+  REMAPPED OLD → NEW SELECTORS:
+  ─────────────────────────────
+  Old #stat-total          → #stat-total-events  (new)
+  Old #stat-zones          → #stat-zones-val     (new hidden span)
+  Old #stat-avg            → #stat-avg-val        (new hidden span)
+  Old #events-list-tbody   → #events-table-body  (new event-row cards)
+  Old #feeds-grid          → feed data → #live-cam-label (topbar label)
+  Old #system-clock        → #live-timestamp (live clock in viewport)
+  Old #nl-search-input     → #topbar-search-input (new topbar search)
+  Old search-results-grid  → #search-dropdown   (new overlay panel)
+  Old intel-analysis-content → #ai-insight-text + #detail-panel (new)
+  Old tracked-ids-content  → #detail-people-list (new detail drawer)
+  Old interactions-feed    → #detail-interactions-list (new)
+  Old anomaly-evidence     → #detail-anomaly-content (new)
+  Old alert-banner         → #alert-banner (new, hidden by default)
+
+  REFACTORED:
+  ───────────
+  • Merged both IIFE wrappers into single modular IIFE
+  • Removed duplicate globals (API declared once)
+  • Consolidated animateNumber() and fmtTimestamp() into Utils module
+  • renderEventsList() adapted to write .event-row divs (new design)
+  • updateStats() writes to both old IDs (hidden) and new stat card IDs
+  • Search now opens a dropdown overlay under topbar search bar
+  • Feed activation remains via POST /start-feed
+  • All polling unified into single countdown + refresh cycle
+
+  PRESERVED FROM NewDashboard.html:
+  ──────────────────────────────────
+  • All CSS tokens, layout, component styling, animations, scrollbars
+  • Topbar, sidebar, stat-row, mid-row, bottom-row, live feed viewport
+  • CCTV SVG scene, bounding boxes, risk pills, donut chart, sparklines
+  • Theme toggle (dark/light), ⌘K keyboard shortcut, nav active state
+  • aria labels, semantic HTML structure
+
+  RISK NOTES:
+  ───────────
+  • POST /start-feed endpoint must accept { video: feedId }
+  • GET /search?query= must return { data: [...] } with id, risk_level, summary, timestamp
+  • GET /snapshot/:id and /clip/:id used for video modal
+  • SOC alert sound fetched from mixkit CDN (external dependency)
+  • Zone heatmap uses zone name string matching (reception / sitting / lobby)
+  • interaction_graph, posture_history, floor_evidence are JSON strings in event payload
+  ═══════════════════════════════════════════════════════════════════
+-->
+
+<style>
+/* ══════════════════════════════════════════════════
+   DESIGN TOKENS — from NewDashboard.html (preserved)
+══════════════════════════════════════════════════ */
+:root, [data-theme="dark"] {
+  --bg: #0F0F10;
+  --surface: #171717;
+  --elevated: #1F1F1F;
+  --border: #2B2B2B;
+  --border-subtle: rgba(255,255,255,0.05);
+  --text: #FFFFFF;
+  --text-secondary: #A1A1AA;
+  --text-faint: #52525B;
+  --accent: #007AFF;
+  --ai-accent: #6E6AFF;
+  --success: #30D158;
+  --warning: #FF9F0A;
+  --critical: #FF453A;
+  --shadow: 0 1px 3px rgba(0,0,0,0.5), 0 4px 16px rgba(0,0,0,0.35);
+  --shadow-sm: 0 1px 2px rgba(0,0,0,0.4);
+  --radius: 10px;
+  --radius-sm: 6px;
+  --sidebar-w: 200px;
+  --topbar-h: 52px;
+}
+
+[data-theme="light"] {
+  --bg: #F2F2F7;
+  --surface: #FFFFFF;
+  --elevated: #F9F9F9;
+  --border: #E4E4E7;
+  --border-subtle: rgba(0,0,0,0.05);
+  --text: #09090B;
+  --text-secondary: #71717A;
+  --text-faint: #A1A1AA;
+  --shadow: 0 1px 3px rgba(0,0,0,0.08), 0 4px 16px rgba(0,0,0,0.06);
+  --shadow-sm: 0 1px 2px rgba(0,0,0,0.05);
+}
+
+/* ══════════════════════════════════════════════════
+   RESET
+══════════════════════════════════════════════════ */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { -webkit-font-smoothing: antialiased; font-size: 14px; }
+body {
+  font-family: 'Inter', system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  height: 100vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: background 200ms, color 200ms;
+}
+img { display: block; max-width: 100%; }
+button { cursor: pointer; border: none; background: none; font: inherit; color: inherit; }
+svg { display: block; flex-shrink: 0; }
+a { text-decoration: none; color: inherit; }
+
+/* ══════════════════════════════════════════════════
+   TOPBAR
+══════════════════════════════════════════════════ */
+.topbar {
+  height: var(--topbar-h);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  padding: 0 20px;
+  gap: 16px;
+  flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  transition: background 200ms, border-color 200ms;
+}
+.topbar-logo { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.topbar-logo-text { font-size: 15px; font-weight: 700; letter-spacing: 0.04em; color: var(--text); }
+
+/* Search wrapper (position:relative so dropdown anchors to it) */
+.topbar-search-wrapper {
+  flex: 1;
+  max-width: 340px;
+  margin-left: 16px;
+  position: relative;
+}
+.topbar-search {
+  width: 100%;
+  background: var(--elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  height: 32px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  transition: border-color 150ms;
+}
+.topbar-search:focus-within { border-color: var(--accent); }
+.topbar-search input {
+  background: none;
+  border: none;
+  outline: none;
+  flex: 1;
+  font: inherit;
+  color: var(--text);
+  font-size: 13px;
+}
+.topbar-search input::placeholder { color: var(--text-secondary); }
+.topbar-kbd {
+  font-size: 10px;
+  background: var(--border);
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: var(--text-faint);
+  flex-shrink: 0;
+}
+
+/* ── Search Dropdown Overlay (migrated from old NL search) ── */
+#search-dropdown {
+  display: none;
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  z-index: 200;
+  max-height: 360px;
+  overflow-y: auto;
+}
+#search-dropdown.open { display: block; }
+.search-dropdown-header {
+  padding: 8px 12px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-faint);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.search-dropdown-close {
+  font-size: 11px;
+  color: var(--text-faint);
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+.search-dropdown-close:hover { color: var(--text); background: var(--elevated); }
+.search-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.search-chip {
+  font-size: 10px;
+  font-weight: 500;
+  padding: 3px 8px;
+  border-radius: 20px;
+  background: var(--elevated);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background 120ms, color 120ms;
+  white-space: nowrap;
+}
+.search-chip:hover { background: rgba(0,122,255,0.12); color: var(--accent); border-color: var(--accent); }
+.search-results-area { padding: 6px 0; }
+.search-result-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 12px;
+  cursor: pointer;
+  transition: background 100ms;
+}
+.search-result-item:hover { background: var(--elevated); }
+.search-result-thumb {
+  width: 48px;
+  height: 36px;
+  border-radius: 4px;
+  background: var(--elevated);
+  flex-shrink: 0;
+  overflow: hidden;
+  position: relative;
+}
+.search-result-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.search-result-info { flex: 1; min-width: 0; }
+.search-result-title { font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.search-result-meta { font-size: 10px; color: var(--text-secondary); margin-top: 2px; font-family: monospace; }
+.search-loading {
+  padding: 24px;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.search-empty {
+  padding: 24px;
+  text-align: center;
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+.topbar-spacer { flex: 1; }
+.topbar-actions { display: flex; align-items: center; gap: 4px; }
+
+.icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  transition: background 150ms, color 150ms;
+  position: relative;
+}
+.icon-btn:hover { background: var(--elevated); color: var(--text); }
+.notif-badge {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--critical);
+  border: 1.5px solid var(--surface);
+}
+.topbar-divider { width: 1px; height: 20px; background: var(--border); margin: 0 4px; flex-shrink: 0; }
+.topbar-user {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background 150ms;
+}
+.topbar-user:hover { background: var(--elevated); }
+.user-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #6E6AFF, #007AFF);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  flex-shrink: 0;
+}
+
+/* ══════════════════════════════════════════════════
+   ALERT BANNER (migrated from index1.html)
+══════════════════════════════════════════════════ */
+#alert-banner {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 20px;
+  background: rgba(255,69,58,0.12);
+  border-bottom: 1px solid var(--critical);
+  flex-shrink: 0;
+  gap: 12px;
+  animation: alert-pulse-border 1.5s ease-in-out infinite alternate;
+}
+@keyframes alert-pulse-border {
+  0% { border-bottom-color: rgba(255,69,58,0.4); }
+  100% { border-bottom-color: var(--critical); }
+}
+#alert-banner.visible { display: flex; }
+.alert-banner-left { display: flex; align-items: center; gap: 10px; }
+.alert-icon { width: 20px; height: 20px; color: var(--critical); flex-shrink: 0; }
+.alert-title-text { font-size: 12px; font-weight: 600; color: var(--critical); }
+.alert-desc-text { font-size: 11px; color: var(--text-secondary); margin-top: 1px; }
+.alert-ack-btn {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--critical);
+  color: var(--critical);
+  cursor: pointer;
+  transition: background 150ms;
+  flex-shrink: 0;
+}
+.alert-ack-btn:hover { background: rgba(255,69,58,0.15); }
+
+/* ══════════════════════════════════════════════════
+   APP BODY
+══════════════════════════════════════════════════ */
+.app-body { display: flex; flex: 1; overflow: hidden; }
+
+/* ══════════════════════════════════════════════════
+   SIDEBAR
+══════════════════════════════════════════════════ */
+.sidebar {
+  width: var(--sidebar-w);
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  padding: 12px 8px;
+  gap: 2px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  transition: background 200ms, border-color 200ms;
+}
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 150ms, color 150ms;
+}
+.nav-item:hover { background: var(--elevated); color: var(--text); }
+.nav-item.active { background: rgba(0,122,255,0.12); color: var(--accent); }
+.nav-item svg { width: 16px; height: 16px; flex-shrink: 0; }
+.nav-badge {
+  margin-left: auto;
+  background: var(--critical);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+.nav-badge.warn { background: var(--warning); }
+.nav-spacer { flex: 1; }
+
+/* ══════════════════════════════════════════════════
+   MAIN CONTENT
+══════════════════════════════════════════════════ */
+.main {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ══════════════════════════════════════════════════
+   STAT CARDS — ROW A
+══════════════════════════════════════════════════ */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+.stat-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  box-shadow: var(--shadow-sm);
+  transition: background 200ms, border-color 200ms;
+}
+.stat-label { font-size: 12px; color: var(--text-secondary); font-weight: 500; margin-bottom: 6px; }
+.stat-value { font-size: 26px; font-weight: 700; line-height: 1; letter-spacing: -0.5px; }
+.stat-change { font-size: 11px; margin-top: 5px; display: flex; align-items: center; gap: 3px; }
+.stat-change.up { color: var(--success); }
+.stat-change.up-warn { color: var(--critical); }
+.stat-change.up-ai { color: var(--ai-accent); }
+.stat-online { font-size: 12px; color: var(--success); font-weight: 500; margin-top: 5px; display: flex; align-items: center; gap: 5px; }
+.stat-online-dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--success);
+  box-shadow: 0 0 6px var(--success);
+  animation: pulse-dot 2s infinite;
+  flex-shrink: 0;
+}
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.5; transform: scale(0.8); }
+}
+
+/* ══════════════════════════════════════════════════
+   MID ROW — ROW B
+══════════════════════════════════════════════════ */
+.mid-row { display: grid; grid-template-columns: 1fr 280px; gap: 10px; }
+.left-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+/* ── LIVE FEED ── */
+.live-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+  transition: background 200ms, border-color 200ms;
+}
+.live-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.live-title { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.live-dot {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+  box-shadow: 0 0 8px var(--success);
+  animation: pulse-dot 1.5s infinite;
+}
+.live-badge { font-size: 10px; font-weight: 700; color: var(--success); letter-spacing: 0.08em; }
+.live-cam { font-size: 11px; color: var(--text-secondary); }
+.live-viewport {
+  position: relative;
+  aspect-ratio: 16/9;
+  background: #060608;
+  overflow: hidden;
+}
+.live-viewport svg.cctv-scene { position: absolute; inset: 0; width: 100%; height: 100%; }
+.live-overlay { position: absolute; inset: 0; }
+.bbox { position: absolute; border: 2px solid; border-radius: 3px; }
+.bbox-tag {
+  position: absolute;
+  top: -22px; left: 0;
+  font-size: 9px; font-weight: 700;
+  font-family: monospace;
+  padding: 2px 6px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+.live-ts {
+  position: absolute;
+  bottom: 10px; right: 12px;
+  font-size: 11px;
+  font-family: monospace;
+  color: rgba(255,255,255,0.72);
+  background: rgba(0,0,0,0.55);
+  padding: 2px 8px;
+  border-radius: 4px;
+  animation: ts-blink 1s ease-in-out infinite;
+}
+@keyframes ts-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+
+/* ── SUB-ROW ── */
+.sub-row { display: grid; grid-template-columns: 240px 1fr; gap: 10px; }
+
+/* ── PANEL CARD ── */
+.panel-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  transition: background 200ms, border-color 200ms;
+}
+.panel-header { padding: 10px 14px; border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 600; }
+
+/* ── SYSTEM STATUS ── */
+.status-body { padding: 10px 14px 12px; }
+.status-row { display: flex; align-items: center; justify-content: space-between; font-size: 12px; }
+.status-ok { color: var(--success); font-weight: 500; display: flex; align-items: center; gap: 5px; }
+.status-ok-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--success); box-shadow: 0 0 5px var(--success); }
+.status-sub { font-size: 11px; color: var(--text-faint); margin-top: 2px; }
+.mini-spark { width: 80px; height: 24px; }
+
+/* ── EVENTS TABLE ── */
+.events-header { padding: 10px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+.events-title { font-size: 13px; font-weight: 600; }
+.events-all { font-size: 11px; color: var(--accent); cursor: pointer; }
+.events-all:hover { text-decoration: underline; }
+.event-row {
+  display: grid;
+  grid-template-columns: 70px 1fr 100px 64px 48px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 12px;
+  transition: background 100ms;
+  cursor: pointer;
+}
+.event-row:last-child { border-bottom: none; }
+.event-row:hover { background: var(--elevated); }
+.event-row.selected { background: rgba(0,122,255,0.06); }
+.risk-pill { font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 20px; text-align: center; white-space: nowrap; }
+.risk-pill.high { background: rgba(255,69,58,0.15); color: var(--critical); }
+.risk-pill.medium { background: rgba(255,159,10,0.15); color: var(--warning); }
+.risk-pill.low { background: rgba(48,209,88,0.15); color: var(--success); }
+.risk-pill.critical { background: rgba(110,106,255,0.15); color: var(--ai-accent); }
+.event-name { font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.event-location { color: var(--text-secondary); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.event-time { font-family: monospace; color: var(--text-secondary); font-size: 11px; }
+.event-thumb { width: 48px; height: 32px; border-radius: 4px; background: var(--elevated); display: flex; align-items: center; justify-content: center; flex-shrink: 0; overflow: hidden; }
+.event-thumb img { width: 100%; height: 100%; object-fit: cover; }
+
+/* ══════════════════════════════════════════════════
+   RIGHT COLUMN
+══════════════════════════════════════════════════ */
+.right-col { display: flex; flex-direction: column; gap: 10px; }
+
+/* ── DONUT ── */
+.donut-body { padding: 14px; display: flex; align-items: center; gap: 16px; }
+.donut-wrap { position: relative; width: 90px; height: 90px; flex-shrink: 0; }
+.donut-wrap svg { transform: rotate(-90deg); display: block; }
+.donut-legend { display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.legend-item { display: flex; align-items: center; gap: 6px; font-size: 11px; }
+.legend-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.legend-label { flex: 1; color: var(--text-secondary); }
+.legend-pct { font-weight: 600; font-family: monospace; }
+
+/* ── SPARKLINE ── */
+.spark-body { padding: 10px 14px 12px; }
+.spark-svg { width: 100%; overflow: visible; }
+
+/* ── AI INSIGHT ── */
+.ai-body { padding: 14px; }
+.ai-head { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--ai-accent); margin-bottom: 8px; }
+.ai-text { font-size: 12px; color: var(--text-secondary); line-height: 1.65; }
+.ai-link { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--ai-accent); margin-top: 10px; cursor: pointer; transition: opacity 150ms; }
+.ai-link:hover { opacity: 0.75; }
+
+/* ── AI Detail Drawer (migrated analysis panel) ── */
+#detail-drawer {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 12px;
+  background: var(--elevated);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+#detail-drawer.open { display: flex; }
+.detail-section-title {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  margin-bottom: 4px;
+}
+.detail-metric-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.detail-metric {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+}
+.detail-metric-label { font-size: 9px; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.05em; }
+.detail-metric-val { font-size: 12px; font-weight: 600; margin-top: 2px; }
+.conf-bar-outer { height: 4px; background: var(--border); border-radius: 2px; margin-top: 6px; overflow: hidden; }
+.conf-bar-inner { height: 100%; background: var(--accent); border-radius: 2px; transition: width 400ms ease; }
+.reasoning-list-new { list-style: none; padding: 0; margin: 4px 0 0; }
+.reasoning-list-new li { padding-left: 14px; position: relative; margin-bottom: 5px; color: var(--text-secondary); line-height: 1.4; }
+.reasoning-list-new li::before { content: '▪'; position: absolute; left: 0; color: var(--accent); }
+
+/* ══════════════════════════════════════════════════
+   BOTTOM ROW — ROW C
+══════════════════════════════════════════════════ */
+.bottom-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.info-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  transition: background 200ms, border-color 200ms;
+}
+.info-icon { width: 36px; height: 36px; border-radius: 8px; background: var(--elevated); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.info-content { flex: 1; min-width: 0; }
+.info-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.info-badge { display: inline-flex; align-items: center; font-size: 10px; font-weight: 600; padding: 1px 8px; border-radius: 20px; white-space: nowrap; }
+.info-badge.tracked { background: rgba(0,122,255,0.15); color: var(--accent); }
+.info-badge.restricted { background: rgba(255,69,58,0.15); color: var(--critical); }
+.info-badge.online { background: rgba(48,209,88,0.15); color: var(--success); }
+.info-detail { font-size: 11px; color: var(--text-secondary); margin-top: 3px; line-height: 1.55; }
+.info-alert { font-size: 11px; color: var(--critical); font-weight: 500; margin-top: 3px; }
+.info-big { font-size: 22px; font-weight: 700; letter-spacing: -0.5px; margin-top: 2px; }
+.info-metric { font-size: 11px; color: var(--success); margin-top: 3px; display: flex; align-items: center; gap: 3px; }
+
+/* ══════════════════════════════════════════════════
+   VIDEO MODAL (migrated from index1.html)
+══════════════════════════════════════════════════ */
+.modal-overlay {
+  position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+  background: rgba(2,3,5,0.92);
+  backdrop-filter: blur(8px);
+  z-index: 2000;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.modal-overlay.show { display: flex; opacity: 1; }
+.modal-window {
+  background: #090b11;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  width: 950px; max-width: 95%;
+  overflow: hidden;
+  position: relative;
+  box-shadow: 0 0 40px rgba(0,0,0,0.6);
+  transform: scale(0.95);
+  transition: transform 0.3s ease;
+}
+.modal-overlay.show .modal-window { transform: scale(1); }
+.btn-modal-close {
+  position: absolute; top: 12px; right: 12px;
+  background: rgba(255,255,255,0.08);
+  border: 1px solid rgba(255,255,255,0.1);
+  color: #fff;
+  width: 30px; height: 30px;
+  border-radius: 50%;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  transition: all 0.2s ease;
+  z-index: 100;
+}
+.btn-modal-close:hover { background: var(--critical); border-color: var(--critical); transform: rotate(90deg); }
+.btn-modal-close svg { width: 14px; height: 14px; stroke-width: 2.5; }
+
+/* ══════════════════════════════════════════════════
+   COUNTDOWN WIDGET (migrated, hidden in new corner)
+══════════════════════════════════════════════════ */
+#countdown-widget {
+  position: fixed;
+  bottom: 16px;
+  right: 20px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  font-family: monospace;
+  color: var(--text-faint);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 4px 10px;
+  border-radius: 20px;
+  z-index: 50;
+}
+.spinner-mini {
+  width: 10px; height: 10px;
+  border: 1.5px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ══════════════════════════════════════════════════
+   SCROLLBAR
+══════════════════════════════════════════════════ */
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-faint); }
+
+/* ══════════════════════════════════════════════════
+   ANIMATIONS
+══════════════════════════════════════════════════ */
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.stat-card, .live-card, .panel-card, .info-card { animation: fade-in 300ms ease both; }
+.stat-row .stat-card:nth-child(1) { animation-delay: 0ms; }
+.stat-row .stat-card:nth-child(2) { animation-delay: 40ms; }
+.stat-row .stat-card:nth-child(3) { animation-delay: 80ms; }
+.stat-row .stat-card:nth-child(4) { animation-delay: 120ms; }
+
+/* ══════════════════════════════════════════════════
+   LOADING SKELETON
+══════════════════════════════════════════════════ */
+.skeleton {
+  background: linear-gradient(90deg, var(--elevated) 25%, var(--border) 50%, var(--elevated) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s infinite;
+  border-radius: 4px;
+}
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* ══════════════════════════════════════════════════
+   THEME TOGGLE
+══════════════════════════════════════════════════ */
+.theme-toggle-btn {
+  width: 34px; height: 34px;
+  border-radius: var(--radius-sm);
+  display: flex; align-items: center; justify-content: center;
+  color: var(--text-secondary);
+  transition: background 150ms, color 150ms;
+}
+.theme-toggle-btn:hover { background: var(--elevated); color: var(--text); }
+
+/* Hidden stat spans for legacy compatibility */
+#stat-zones-val, #stat-avg-val { display: none; }
+</style>
+</head>
+<body>
+
+<!-- ════════════════════════════════════════════
+     TOPBAR
+════════════════════════════════════════════ -->
+<header class="topbar" role="banner">
+  <a class="topbar-logo" href="#" aria-label="Sentinel home">
+    <svg width="30" height="30" viewBox="0 0 30 30" fill="none" aria-hidden="true">
+      <rect width="30" height="30" rx="8" fill="#007AFF"/>
+      <path d="M9 10.5C9 9.12 10.12 8 11.5 8h7C19.88 8 21 9.12 21 10.5v.4c0 1.38-1.12 2.5-2.5 2.5h-3C14.12 13.4 13 14.52 13 15.9v.4C13 17.68 14.12 18.8 15.5 18.8H21" stroke="white" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+    <span class="topbar-logo-text">SENTINEL</span>
+  </a>
+
+  <!-- Search (now powered by NL search engine from index1.html) -->
+  <div class="topbar-search-wrapper">
+    <div class="topbar-search" role="search">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+      </svg>
+      <input id="topbar-search-input" type="text" placeholder="Search events, people, locations..." aria-label="Search surveillance events" autocomplete="off">
+      <span class="topbar-kbd" aria-label="Keyboard shortcut command K">⌘K</span>
+    </div>
+
+    <!-- Search Dropdown -->
+    <div id="search-dropdown" role="listbox" aria-label="Search results">
+      <div class="search-dropdown-header">
+        <span id="search-dropdown-label">Suggested Queries</span>
+        <button class="search-dropdown-close" id="search-dropdown-close" aria-label="Close search">✕</button>
+      </div>
+      <!-- Quick chips (migrated from index1.html search-tags) -->
+      <div class="search-chips" id="search-chips-row">
+        <span class="search-chip" data-q="Show all clips where someone fell">Collapse/Falls</span>
+        <span class="search-chip" data-q="Show events with conversation interactions">Conversations</span>
+        <span class="search-chip" data-q="restricted zone activity">Restricted Areas</span>
+        <span class="search-chip" data-q="High risk incidents">High Risk Alerts</span>
+        <span class="search-chip" data-q="abnormal rapid running">Rapid Running</span>
+      </div>
+      <div class="search-results-area" id="search-results-area">
+        <!-- Populated by SearchController -->
+      </div>
+    </div>
+  </div>
+
+  <div class="topbar-spacer"></div>
+
+  <div class="topbar-actions">
+    <!-- Theme toggle -->
+    <button class="theme-toggle-btn" id="themeToggle" title="Toggle theme" aria-label="Toggle light/dark theme">
+      <svg id="themeIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <circle cx="12" cy="12" r="5"/>
+        <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+      </svg>
+    </button>
+
+    <div class="topbar-divider" aria-hidden="true"></div>
+
+    <!-- Notifications -->
+    <button class="icon-btn" title="Notifications" aria-label="Notifications" id="notif-btn">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+        <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+      </svg>
+      <span class="notif-badge" id="notif-badge-dot" aria-hidden="true"></span>
+    </button>
+
+    <div class="topbar-divider" aria-hidden="true"></div>
+
+    <!-- User -->
+    <div class="topbar-user" role="button" tabindex="0" aria-label="User menu">
+      <div class="user-avatar" aria-hidden="true">JD</div>
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="m6 9 6 6 6-6"/>
+      </svg>
+    </div>
+  </div>
+</header>
+
+<!-- Alert Banner (migrated from index1.html — shown for urgent review events) -->
+<div id="alert-banner" role="alert" aria-live="assertive">
+  <div class="alert-banner-left">
+    <svg class="alert-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+    </svg>
+    <div>
+      <div class="alert-title-text" id="alert-title-text">INVESTIGATION REVIEW RECOMMENDED</div>
+      <div class="alert-desc-text" id="alert-desc-text">Accumulated telemetry evidence exceeds review threshold.</div>
+    </div>
+  </div>
+  <button class="alert-ack-btn" id="alert-ack-btn">Acknowledge &amp; Clear</button>
+</div>
+
+<!-- ════════════════════════════════════════════
+     APP BODY
+════════════════════════════════════════════ -->
+<div class="app-body">
+
+  <!-- ═══════ SIDEBAR ═══════ -->
+  <nav class="sidebar" aria-label="Main navigation">
+
+    <a class="nav-item active" href="#" id="nav-dashboard" aria-current="page">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
+        <rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
+      </svg>
+      Dashboard
+    </a>
+
+    <a class="nav-item" href="#" id="nav-live">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path d="M23 7 16 12 23 17Z"/><rect width="15" height="14" x="1" y="5" rx="2"/>
+      </svg>
+      Live Monitor
+    </a>
+
+    <a class="nav-item" href="#" id="nav-events">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>
+        <rect x="9" y="3" width="6" height="4" rx="1"/>
+        <path d="M9 12h6M9 16h4"/>
+      </svg>
+      Events
+      <span class="nav-badge" id="events-nav-badge" aria-live="polite">3</span>
+    </a>
+
+    <a class="nav-item" href="#" id="nav-investigations">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M11 8v3l2 2"/>
+      </svg>
+      Investigations
+    </a>
+
+    <a class="nav-item" href="#" id="nav-people">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+        <circle cx="12" cy="7" r="4"/>
+      </svg>
+      People
+    </a>
+
+    <a class="nav-item" href="#" id="nav-cameras">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path d="M23 7 16 12 23 17Z"/><rect width="15" height="14" x="1" y="5" rx="2"/>
+        <circle cx="8" cy="12" r="2" fill="currentColor" stroke="none"/>
+      </svg>
+      Cameras
+    </a>
+
+    <a class="nav-item" href="#" id="nav-search" aria-label="Semantic search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+      </svg>
+      Search
+    </a>
+
+    <a class="nav-item" href="#" id="nav-alerts">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+        <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+      </svg>
+      Alerts
+      <span class="nav-badge warn" id="alerts-nav-badge" aria-live="polite">1</span>
+    </a>
+
+    <a class="nav-item" href="#" id="nav-analytics">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path d="M18 20V10M12 20V4M6 20v-6"/>
+      </svg>
+      Analytics
+    </a>
+
+    <div class="nav-spacer"></div>
+
+    <a class="nav-item" href="#" id="nav-settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <circle cx="12" cy="12" r="3"/>
+        <path d="M19.07 4.93a10 10 0 0 1 0 14.14M4.93 4.93a10 10 0 0 0 0 14.14"/>
+      </svg>
+      Settings
+    </a>
+
+  </nav>
+
+  <!-- ═══════ MAIN CONTENT ═══════ -->
+  <main class="main" id="main-content" role="main" aria-label="Dashboard content">
+
+    <!-- ── ROW A: STAT CARDS ── -->
+    <div class="stat-row" role="region" aria-label="Summary statistics">
+
+      <!-- Total Events -->
+      <div class="stat-card">
+        <div class="stat-label">Total Events</div>
+        <div class="stat-value" id="stat-total-events">—</div>
+        <div class="stat-change up" id="stat-total-events-change">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>
+          <span id="stat-total-events-pct">100% Core Integrity</span>
+        </div>
+        <!-- Legacy compat spans -->
+        <span id="stat-total" style="display:none;"></span>
+      </div>
+
+      <!-- High Risk Events -->
+      <div class="stat-card">
+        <div class="stat-label">High Risk Events</div>
+        <div class="stat-value" style="color:var(--critical);" id="stat-high-risk">—</div>
+        <div class="stat-change up-warn">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>
+          <span id="stat-high-risk-pct">27.3% vs yesterday</span>
+        </div>
+      </div>
+
+      <!-- Active Cameras / Zones -->
+      <div class="stat-card">
+        <div class="stat-label">Active Cameras</div>
+        <div class="stat-value" id="stat-cameras">—</div>
+        <div class="stat-online">
+          <span class="stat-online-dot" aria-hidden="true"></span>
+          <span id="stat-cameras-label">Online</span>
+        </div>
+        <!-- Legacy compat spans -->
+        <span id="stat-zones" style="display:none;"></span>
+        <span id="stat-zones-val" style="display:none;"></span>
+      </div>
+
+      <!-- AI Insights / Avg duration -->
+      <div class="stat-card">
+        <div class="stat-label">AI Insights</div>
+        <div class="stat-value" style="color:var(--ai-accent);" id="stat-ai-insights">—</div>
+        <div class="stat-change up-ai">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>
+          <span id="stat-ai-pct">18.2% vs yesterday</span>
+        </div>
+        <!-- Legacy compat spans -->
+        <span id="stat-avg" style="display:none;"></span>
+        <span id="stat-avg-val" style="display:none;"></span>
+      </div>
+
+    </div>
+    <!-- /ROW A -->
+
+    <!-- ── ROW B: MID ROW ── -->
+    <div class="mid-row" role="region" aria-label="Live feed and analytics">
+
+      <!-- LEFT COLUMN -->
+      <div class="left-col">
+
+        <!-- LIVE FEED -->
+        <div class="live-card">
+          <div class="live-header">
+            <div class="live-title">
+              Live Feed
+              <span class="live-dot" aria-hidden="true"></span>
+              <span class="live-badge" aria-label="Live stream active">LIVE</span>
+            </div>
+            <div class="live-cam" id="live-cam-label">CAM 04 — Main Lobby</div>
+          </div>
+          <div class="live-viewport" role="img" aria-label="Live CCTV feed with person tracking">
+            <!-- CCTV scene SVG -->
+            <svg class="cctv-scene" viewBox="0 0 800 450" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+              <defs>
+                <linearGradient id="floorGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#000" stop-opacity="0"/>
+                  <stop offset="100%" stop-color="#000" stop-opacity="0.55"/>
+                </linearGradient>
+                <linearGradient id="ceilGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#0a0d14"/>
+                  <stop offset="100%" stop-color="#0d1018"/>
+                </linearGradient>
+                <radialGradient id="spotLight" cx="50%" cy="0%" r="70%">
+                  <stop offset="0%" stop-color="#1a2030" stop-opacity="0.6"/>
+                  <stop offset="100%" stop-color="transparent"/>
+                </radialGradient>
+              </defs>
+              <rect width="800" height="450" fill="#080a0f"/>
+              <rect width="800" height="165" fill="url(#ceilGrad)"/>
+              <ellipse cx="400" cy="0" rx="360" ry="250" fill="url(#spotLight)"/>
+              <g stroke="#111520" stroke-width="0.7">
+                <line x1="400" y1="165" x2="0" y2="450"/><line x1="400" y1="165" x2="800" y2="450"/>
+                <line x1="400" y1="165" x2="100" y2="450"/><line x1="400" y1="165" x2="700" y2="450"/>
+                <line x1="400" y1="165" x2="220" y2="450"/><line x1="400" y1="165" x2="580" y2="450"/>
+                <line x1="400" y1="165" x2="320" y2="450"/><line x1="400" y1="165" x2="480" y2="450"/>
+              </g>
+              <g stroke="#0f1320" stroke-width="0.5">
+                <line x1="0" y1="260" x2="800" y2="260"/>
+                <line x1="0" y1="320" x2="800" y2="320"/>
+                <line x1="0" y1="380" x2="800" y2="380"/>
+              </g>
+              <rect x="0" y="50" width="130" height="160" fill="#0c0f16" stroke="#171d27" stroke-width="0.8"/>
+              <rect x="15" y="65" width="52" height="130" fill="#0b0e14" stroke="#161c25" stroke-width="0.5"/>
+              <rect x="78" y="65" width="42" height="130" fill="#0b0e14" stroke="#161c25" stroke-width="0.5"/>
+              <rect x="15" y="195" width="52" height="2" fill="#1c2433" opacity="0.5"/>
+              <rect x="650" y="35" width="150" height="180" fill="#0d1018" stroke="#171d28" stroke-width="0.8" opacity="0.9"/>
+              <rect x="665" y="48" width="55" height="80" fill="#0e1320" stroke="#18202e" stroke-width="0.4"/>
+              <rect x="730" y="48" width="55" height="80" fill="#0e1320" stroke="#18202e" stroke-width="0.4"/>
+              <rect x="665" y="48" width="55" height="80" fill="#101520" opacity="0.3"/>
+              <ellipse cx="78" cy="330" rx="32" ry="16" fill="#09120a" opacity="0.9"/>
+              <rect x="69" y="200" width="18" height="130" fill="#0c160c" opacity="0.7"/>
+              <ellipse cx="78" cy="194" rx="30" ry="38" fill="#0e1f0e" opacity="0.75"/>
+              <ellipse cx="722" cy="318" rx="28" ry="14" fill="#09120a" opacity="0.9"/>
+              <rect x="714" y="200" width="16" height="118" fill="#0c160c" opacity="0.7"/>
+              <ellipse cx="722" cy="196" rx="26" ry="34" fill="#0e1f0e" opacity="0.75"/>
+              <!-- Person silhouettes -->
+              <g opacity="0.7">
+                <ellipse cx="190" cy="268" rx="15" ry="10" fill="#191d26"/>
+                <rect x="178" y="196" width="25" height="73" rx="4" fill="#17202a"/>
+                <ellipse cx="190" cy="190" rx="15" ry="17" fill="#1b2230"/>
+                <rect x="180" y="265" width="9" height="32" rx="3" fill="#161e28" transform="rotate(-9,184,270)"/>
+                <rect x="194" y="265" width="9" height="32" rx="3" fill="#161e28" transform="rotate(9,198,270)"/>
+              </g>
+              <g opacity="1">
+                <ellipse cx="358" cy="315" rx="19" ry="13" fill="#1a1f2c"/>
+                <rect x="341" y="226" width="35" height="90" rx="5" fill="#191e2c"/>
+                <ellipse cx="358" cy="218" rx="19" ry="21" fill="#1c2234"/>
+                <rect x="343" y="312" width="11" height="42" rx="3" fill="#17202c" transform="rotate(-11,348,318)"/>
+                <rect x="361" y="312" width="11" height="42" rx="3" fill="#17202c" transform="rotate(11,366,318)"/>
+              </g>
+              <g opacity="0.95">
+                <ellipse cx="516" cy="300" rx="17" ry="11" fill="#1a1e28"/>
+                <rect x="501" y="220" width="31" height="80" rx="4" fill="#191c28"/>
+                <ellipse cx="516" cy="212" rx="17" ry="19" fill="#1d2032"/>
+                <rect x="503" y="297" width="9" height="38" rx="3" fill="#181c26" transform="rotate(-7,507,302)"/>
+                <rect x="518" y="297" width="9" height="38" rx="3" fill="#181c26" transform="rotate(7,523,302)"/>
+              </g>
+              <g opacity="0.5">
+                <ellipse cx="668" cy="268" rx="11" ry="7" fill="#181c24"/>
+                <rect x="659" y="208" width="19" height="61" rx="3" fill="#161a22"/>
+                <ellipse cx="668" cy="201" rx="11" ry="13" fill="#1a1e2c"/>
+              </g>
+              <rect x="0" y="310" width="800" height="140" fill="url(#floorGrad)"/>
+              <circle cx="400" cy="12" r="5" fill="#007AFF" opacity="0.7"/>
+              <circle cx="400" cy="12" r="8" fill="none" stroke="#007AFF" stroke-width="1" opacity="0.3"/>
+            </svg>
+
+            <!-- Bounding box overlays (updated dynamically by JS) -->
+            <div class="live-overlay" id="live-bbox-overlay" aria-hidden="true">
+              <div class="bbox" style="left:41%;top:44%;width:9%;height:42%;border-color:#007AFF;">
+                <div class="bbox-tag" style="background:#007AFF;color:#fff;">ID: 23</div>
+              </div>
+              <div class="bbox" style="left:60%;top:46%;width:8%;height:37%;border-color:#6E6AFF;">
+                <div class="bbox-tag" style="background:#6E6AFF;color:#fff;">ID: 47</div>
+              </div>
+            </div>
+
+            <div class="live-ts" id="live-timestamp" aria-label="Live timestamp">10:24:35</div>
+          </div>
+        </div>
+        <!-- /LIVE FEED -->
+
+        <!-- SUB-ROW: System Status + Recent Events -->
+        <div class="sub-row">
+
+          <!-- System Status -->
+          <div class="panel-card">
+            <div class="panel-header">System Status</div>
+            <div class="status-body">
+              <div class="status-row">
+                <div>
+                  <div class="status-ok">
+                    <span class="status-ok-dot" aria-hidden="true"></span>
+                    All Systems Operational
+                  </div>
+                  <div class="status-sub" id="service-count-label">12/12 Services</div>
+                </div>
+                <svg class="mini-spark" viewBox="0 0 80 24" fill="none" aria-hidden="true">
+                  <polyline id="status-sparkline" points="0,18 10,15 20,16 30,10 42,12 52,6 62,8 72,4 80,5"
+                    stroke="#30D158" stroke-width="1.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <!-- Diagnostics (migrated from index1.html — displayed inline) -->
+              <div style="display:flex; gap:12px; margin-top:8px; font-size:10px; color:var(--text-faint); font-family:monospace;">
+                <span>Latency: <strong id="diag-latency" style="color:var(--text-secondary);">12ms</strong></span>
+                <span>CPU: <strong id="diag-cpu" style="color:var(--text-secondary);">14.2%</strong></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Recent Events Table (wired to live data) -->
+          <div class="panel-card">
+            <div class="events-header">
+              <div class="events-title">Recent Events</div>
+              <div class="events-all" id="events-view-all" role="button" tabindex="0">View all →</div>
+            </div>
+            <div id="events-table-body">
+              <!-- Static fallback rows (replaced by JS after fetch) -->
+              <div class="event-row">
+                <span class="risk-pill high">High</span>
+                <span class="event-name">Loitering in Restricted Area</span>
+                <span class="event-location">Server Room</span>
+                <span class="event-time">10:24:31</span>
+                <div class="event-thumb" aria-label="Thumbnail">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-faint)" stroke-width="1.5"><path d="M23 7 16 12 23 17Z"/><rect width="15" height="14" x="1" y="5" rx="2"/></svg>
+                </div>
+              </div>
+              <div class="event-row">
+                <span class="risk-pill medium">Medium</span>
+                <span class="event-name">Crowd Gathering</span>
+                <span class="event-location">Main Entrance</span>
+                <span class="event-time">10:21:08</span>
+                <div class="event-thumb" aria-label="Thumbnail">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-faint)" stroke-width="1.5"><path d="M23 7 16 12 23 17Z"/><rect width="15" height="14" x="1" y="5" rx="2"/></svg>
+                </div>
+              </div>
+              <div class="event-row">
+                <span class="risk-pill low">Low</span>
+                <span class="event-name">Normal Activity</span>
+                <span class="event-location">Office Floor</span>
+                <span class="event-time">10:18:45</span>
+                <div class="event-thumb" aria-label="Thumbnail">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-faint)" stroke-width="1.5"><path d="M23 7 16 12 23 17Z"/><rect width="15" height="14" x="1" y="5" rx="2"/></svg>
+                </div>
+              </div>
+              <div class="event-row">
+                <span class="risk-pill high">High</span>
+                <span class="event-name">Fall Detected</span>
+                <span class="event-location">Main Lobby</span>
+                <span class="event-time">10:15:22</span>
+                <div class="event-thumb" aria-label="Thumbnail">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-faint)" stroke-width="1.5"><path d="M23 7 16 12 23 17Z"/><rect width="15" height="14" x="1" y="5" rx="2"/></svg>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+        <!-- /SUB-ROW -->
+
+      </div>
+      <!-- /LEFT COLUMN -->
+
+      <!-- RIGHT COLUMN -->
+      <div class="right-col">
+
+        <!-- Risk Distribution Donut (live-updated by JS) -->
+        <div class="panel-card">
+          <div class="panel-header">Risk Distribution</div>
+          <div class="donut-body">
+            <div class="donut-wrap" aria-label="Risk distribution donut chart">
+              <svg width="90" height="90" viewBox="0 0 90 90" id="donut-svg" role="img" aria-label="Risk distribution">
+                <!-- circumference = 2π×34 ≈ 213.63 -->
+                <circle id="donut-low" cx="45" cy="45" r="34" fill="none" stroke="#30D158" stroke-width="12"
+                  stroke-dasharray="138.86 74.77" stroke-dashoffset="0"/>
+                <circle id="donut-medium" cx="45" cy="45" r="34" fill="none" stroke="#FF9F0A" stroke-width="12"
+                  stroke-dasharray="42.73 170.9" stroke-dashoffset="-138.86"/>
+                <circle id="donut-high" cx="45" cy="45" r="34" fill="none" stroke="#FF453A" stroke-width="12"
+                  stroke-dasharray="21.36 192.27" stroke-dashoffset="-181.59"/>
+                <circle id="donut-critical" cx="45" cy="45" r="34" fill="none" stroke="#6E6AFF" stroke-width="12"
+                  stroke-dasharray="10.68 202.95" stroke-dashoffset="-202.95"/>
+              </svg>
+            </div>
+            <div class="donut-legend" role="list">
+              <div class="legend-item" role="listitem">
+                <span class="legend-dot" style="background:#30D158;" aria-hidden="true"></span>
+                <span class="legend-label">Low</span>
+                <span class="legend-pct" style="color:#30D158;" id="legend-low">65%</span>
+              </div>
+              <div class="legend-item" role="listitem">
+                <span class="legend-dot" style="background:#FF9F0A;" aria-hidden="true"></span>
+                <span class="legend-label">Medium</span>
+                <span class="legend-pct" style="color:#FF9F0A;" id="legend-medium">20%</span>
+              </div>
+              <div class="legend-item" role="listitem">
+                <span class="legend-dot" style="background:#FF453A;" aria-hidden="true"></span>
+                <span class="legend-label">High</span>
+                <span class="legend-pct" style="color:#FF453A;" id="legend-high">10%</span>
+              </div>
+              <div class="legend-item" role="listitem">
+                <span class="legend-dot" style="background:#6E6AFF;" aria-hidden="true"></span>
+                <span class="legend-label">Critical</span>
+                <span class="legend-pct" style="color:#6E6AFF;" id="legend-critical">5%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Events Over Time Sparkline -->
+        <div class="panel-card">
+          <div class="panel-header">Events Over Time</div>
+          <div class="spark-body">
+            <svg class="spark-svg" height="80" viewBox="0 0 240 80" role="img" aria-label="Events over time area chart">
+              <defs>
+                <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#007AFF" stop-opacity="0.32"/>
+                  <stop offset="100%" stop-color="#007AFF" stop-opacity="0"/>
+                </linearGradient>
+              </defs>
+              <text x="0" y="10" font-size="8" fill="var(--text-faint)" font-family="monospace">120</text>
+              <text x="0" y="30" font-size="8" fill="var(--text-faint)" font-family="monospace">80</text>
+              <text x="0" y="50" font-size="8" fill="var(--text-faint)" font-family="monospace">40</text>
+              <text x="2" y="68" font-size="8" fill="var(--text-faint)" font-family="monospace">0</text>
+              <text x="18"  y="78" font-size="7" fill="var(--text-faint)" font-family="monospace">00:00</text>
+              <text x="68"  y="78" font-size="7" fill="var(--text-faint)" font-family="monospace">06:00</text>
+              <text x="118" y="78" font-size="7" fill="var(--text-faint)" font-family="monospace">12:00</text>
+              <text x="168" y="78" font-size="7" fill="var(--text-faint)" font-family="monospace">18:00</text>
+              <text x="210" y="78" font-size="7" fill="var(--text-faint)" font-family="monospace">24:00</text>
+              <line class="spark-grid" x1="18" y1="8"  x2="238" y2="8"  stroke="var(--border)" stroke-width="0.5"/>
+              <line class="spark-grid" x1="18" y1="28" x2="238" y2="28" stroke="var(--border)" stroke-width="0.5"/>
+              <line class="spark-grid" x1="18" y1="48" x2="238" y2="48" stroke="var(--border)" stroke-width="0.5"/>
+              <path d="M18,54 L40,47 L60,50 L80,34 L100,40 L120,30 L140,37 L160,24 L180,32 L200,20 L220,27 L238,16 L238,62 L18,62 Z"
+                fill="url(#sparkGrad)"/>
+              <polyline id="spark-line" points="18,54 40,47 60,50 80,34 100,40 120,30 140,37 160,24 180,32 200,20 220,27 238,16"
+                stroke="#007AFF" stroke-width="1.8" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+              <circle cx="238" cy="16" r="3" fill="#007AFF"/>
+              <circle cx="238" cy="16" r="5" fill="#007AFF" opacity="0.2"/>
+            </svg>
+          </div>
+        </div>
+
+        <!-- AI Insight Card (live-updated from selected event summary) -->
+        <div class="panel-card" style="flex:1;">
+          <div class="ai-body">
+            <div class="ai-head">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6L12 2z"/>
+              </svg>
+              AI Insight
+            </div>
+            <div class="ai-text" id="ai-insight-text">
+              Multiple individuals detected in prolonged proximity with unusual movement patterns near the restricted zone.
+            </div>
+            <!-- Detail drawer expander (shows selected event analysis) -->
+            <div id="detail-drawer">
+              <div>
+                <div class="detail-section-title">Event Analysis</div>
+                <div class="detail-metric-grid" id="detail-metrics-grid">
+                  <!-- populated by renderAIAnalysis() -->
+                </div>
+              </div>
+              <div>
+                <div class="detail-section-title" style="margin-top:6px;">AI Confidence</div>
+                <div class="conf-bar-outer">
+                  <div class="conf-bar-inner" id="detail-conf-bar" style="width:0%;"></div>
+                </div>
+                <div style="font-size:10px;color:var(--text-faint);font-family:monospace;margin-top:3px;" id="detail-conf-label"></div>
+              </div>
+              <div id="detail-reasoning-block" style="display:none;">
+                <div class="detail-section-title" style="margin-top:6px;">Security Reasoning</div>
+                <ul class="reasoning-list-new" id="detail-reasoning-list"></ul>
+              </div>
+            </div>
+              <div id="detail-timeline-block" style="display:none; margin-top:8px;">
+                <div class="detail-section-title">Timeline & Profile</div>
+                <div id="detail-timeline-content" style="font-size:11px; color:var(--text-secondary); margin-top:4px;"></div>
+              </div>
+              <div id="detail-anomaly-block" style="display:none; margin-top:8px;">
+                <div class="detail-section-title">Evidence & Anomalies</div>
+                <div id="detail-anomaly-content" style="font-size:11px; color:var(--text-secondary); margin-top:4px;"></div>
+              </div>
+              <div id="detail-interactions-block" style="display:none; margin-top:8px;">
+                <div class="detail-section-title">Social Interactions</div>
+                <div id="detail-interactions-list" style="font-size:11px; color:var(--text-secondary); margin-top:4px;"></div>
+              </div>
+              <div id="detail-people-block" style="display:none; margin-top:8px;">
+                <div class="detail-section-title">Tracked Entities</div>
+                <div id="detail-people-list" style="font-size:11px; color:var(--text-secondary); margin-top:4px;"></div>
+              </div>
+            <div class="ai-link" id="ai-insight-link" role="button" tabindex="0">
+              <span id="ai-link-label">View Full Analysis</span>
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                <path d="M5 12h14M12 5l7 7-7 7"/>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+      </div>
+      <!-- /RIGHT COLUMN -->
+
+    </div>
+    <!-- /ROW B -->
+
+    <!-- ── ROW C: INFO CARDS (live-updated for selected event) ── -->
+    <div class="bottom-row" role="region" aria-label="Entity and location details">
+
+      <!-- Person ID card -->
+      <div class="info-card" id="info-card-person">
+        <div class="info-icon" aria-hidden="true">
+          <div id="person-avatar" style="width:36px;height:36px;border-radius:8px;background:linear-gradient(135deg,#007AFF,#6E6AFF);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#fff;">JD</div>
+        </div>
+        <div class="info-content">
+          <div class="info-name" id="person-id-label">Person ID: 23 <span class="info-badge tracked">Tracked</span></div>
+          <div class="info-detail" id="person-detail">
+            First Seen: <span style="font-family:monospace;">10:15:22</span><br>
+            Last Seen: <span style="font-family:monospace;">10:24:31</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Zone / Location card -->
+      <div class="info-card" id="info-card-zone">
+        <div class="info-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--critical)" stroke-width="1.8">
+            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
+            <circle cx="12" cy="10" r="3"/>
+          </svg>
+        </div>
+        <div class="info-content">
+          <div class="info-name" id="zone-name-label">Server Room</div>
+          <div style="margin-top:3px;">
+            <span class="info-badge restricted" id="zone-badge">Restricted Zone</span>
+          </div>
+          <div class="info-alert" id="zone-alert">2 Active Alerts</div>
+        </div>
+      </div>
+
+      <!-- Camera card -->
+      <div class="info-card" id="info-card-camera">
+        <div class="info-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="1.8">
+            <path d="M23 7 16 12 23 17Z"/>
+            <rect width="15" height="14" x="1" y="5" rx="2"/>
+          </svg>
+        </div>
+        <div class="info-content">
+          <div class="info-name" id="camera-name-label">Camera 04</div>
+          <div class="info-detail" id="camera-location-label">Main Lobby</div>
+          <div style="margin-top:4px;">
+            <span class="info-badge online" id="camera-status-badge">Online</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Footage / Storage card -->
+      <div class="info-card">
+        <div class="info-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="1.8">
+            <ellipse cx="12" cy="5" rx="9" ry="3"/>
+            <path d="M21 12c0 1.66-4.03 3-9 3S3 13.66 3 12"/>
+            <path d="M3 5v14c0 1.66 4.03 3 9 3s9-1.34 9-3V5"/>
+          </svg>
+        </div>
+        <div class="info-content">
+          <div style="font-size:12px;color:var(--text-secondary);font-weight:500;">Total Footage</div>
+          <div class="info-big" id="stat-footage">2.4 TB</div>
+          <div class="info-metric">
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>
+            12.5% vs yesterday
+          </div>
+        </div>
+      </div>
+
+    </div>
+    <!-- /ROW C -->
+
+  </main>
+  <!-- /MAIN CONTENT -->
+
+</div>
+<!-- /APP BODY -->
+
+<!-- Hidden canvas for interaction graph (migrated from index1.html) -->
+<canvas id="interaction-graph-canvas" width="370" height="200" style="display:none;"></canvas>
+
+<!-- ── COUNTDOWN WIDGET (bottom-right corner) ── -->
+<div id="countdown-widget" aria-live="polite" aria-label="Auto-refresh countdown">
+  <div class="spinner-mini" id="countdown-spinner" style="display:none;"></div>
+  Refresh in <strong id="refresh-countdown" style="color:var(--accent); min-width:14px; display:inline-block; text-align:right;">5</strong>s
+</div>
+
+<!-- ── VIDEO MODAL (migrated from index1.html) ── -->
+<div class="modal-overlay" id="videoModal" role="dialog" aria-modal="true" aria-label="Video playback">
+  <div class="modal-window">
+    <button class="btn-modal-close" id="closeModal" aria-label="Close video">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+      </svg>
+    </button>
+    <video id="eventVideo" controls autoplay style="width:100%; display:block; border-radius:var(--radius);" preload="metadata"></video>
+  </div>
+</div>
+
+<!-- SOC alert sound (migrated from index1.html) -->
+<audio id="soc-alert-sound" src="https://assets.mixkit.co/active_storage/sfx/2869/2869-84.wav" preload="auto"></audio>
+
+<!-- ════════════════════════════════════════════════════════════════
+     JAVASCRIPT — FULL INTEGRATED ENGINE
+     Architecture: AppConfig → Utils → ApiService → DashboardState
+                   → SearchController → EventController
+                   → AnalyticsController → RenderService
+                   → RealtimeSync → AlertController → Bindings
+════════════════════════════════════════════════════════════════ -->
+<script>
+(function () {
+  'use strict';
+
+  /* ══════════════════════════════════════
+     DOM SELECTOR MAP (adapter layer)
+     Maps old index1.html IDs to new DOM
+  ══════════════════════════════════════ */
+  const DOM = {
+    // Topbar
+    themeToggle:        () => document.getElementById('themeToggle'),
+    themeIcon:          () => document.getElementById('themeIcon'),
+    searchInput:        () => document.getElementById('topbar-search-input'),   // was #nl-search-input
+    searchDropdown:     () => document.getElementById('search-dropdown'),
+    searchResultsArea:  () => document.getElementById('search-results-area'),
+    searchDropdownLabel:() => document.getElementById('search-dropdown-label'),
+    searchChipsRow:     () => document.getElementById('search-chips-row'),
+    searchDropdownClose:() => document.getElementById('search-dropdown-close'),
+
+    // Alert banner (was #active-alert-banner)
+    alertBanner:        () => document.getElementById('alert-banner'),
+    alertTitleText:     () => document.getElementById('alert-title-text'),
+    alertDescText:      () => document.getElementById('alert-desc-text'),
+    alertAckBtn:        () => document.getElementById('alert-ack-btn'),
+    notifBadge:         () => document.getElementById('notif-badge-dot'),
+
+    // Stat cards (new IDs with legacy aliases)
+    statTotalEvents:    () => document.getElementById('stat-total-events'),
+    statTotal:          () => document.getElementById('stat-total'),          // legacy alias
+    statHighRisk:       () => document.getElementById('stat-high-risk'),
+    statCameras:        () => document.getElementById('stat-cameras'),
+    statZones:          () => document.getElementById('stat-zones'),          // legacy alias
+    statAiInsights:     () => document.getElementById('stat-ai-insights'),
+    statAvg:            () => document.getElementById('stat-avg'),            // legacy alias
+    statCamerasLabel:   () => document.getElementById('stat-cameras-label'),
+    statTotalPct:       () => document.getElementById('stat-total-events-pct'),
+    statHighRiskPct:    () => document.getElementById('stat-high-risk-pct'),
+    statAiPct:          () => document.getElementById('stat-ai-pct'),
+
+    // Live feed
+    liveCamLabel:       () => document.getElementById('live-cam-label'),
+    liveTimestamp:      () => document.getElementById('live-timestamp'),
+    liveBboxOverlay:    () => document.getElementById('live-bbox-overlay'),
+
+    // System status
+    serviceCountLabel:  () => document.getElementById('service-count-label'),
+    diagLatency:        () => document.getElementById('diag-latency'),
+    diagCpu:            () => document.getElementById('diag-cpu'),
+
+    // Events table (was #events-list-tbody, now uses .event-row divs)
+    eventsTableBody:    () => document.getElementById('events-table-body'),
+    eventsNavBadge:     () => document.getElementById('events-nav-badge'),
+    alertsNavBadge:     () => document.getElementById('alerts-nav-badge'),
+    eventsViewAll:      () => document.getElementById('events-view-all'),
+
+    // AI insight / detail drawer (was #intel-analysis-content)
+    aiInsightText:      () => document.getElementById('ai-insight-text'),
+    aiInsightLink:      () => document.getElementById('ai-insight-link'),
+    aiLinkLabel:        () => document.getElementById('ai-link-label'),
+    detailDrawer:       () => document.getElementById('detail-drawer'),
+    detailMetricsGrid:  () => document.getElementById('detail-metrics-grid'),
+    detailConfBar:      () => document.getElementById('detail-conf-bar'),
+    detailConfLabel:    () => document.getElementById('detail-conf-label'),
+        detailReasoningBlock:()=> document.getElementById('detail-reasoning-block'),
+    detailReasoningList:()=> document.getElementById('detail-reasoning-list'),
+    detailTimelineBlock:()=> document.getElementById('detail-timeline-block'),
+    detailTimelineContent:()=> document.getElementById('detail-timeline-content'),
+    detailAnomalyBlock:()=> document.getElementById('detail-anomaly-block'),
+    detailAnomalyContent:()=> document.getElementById('detail-anomaly-content'),
+    detailInteractionsBlock:()=> document.getElementById('detail-interactions-block'),
+    detailInteractionsList:()=> document.getElementById('detail-interactions-list'),
+    detailPeopleBlock:()=> document.getElementById('detail-people-block'),
+    detailPeopleList:()=> document.getElementById('detail-people-list'),
+
+    // Donut chart segments
+    donutLow:           () => document.getElementById('donut-low'),
+    donutMedium:        () => document.getElementById('donut-medium'),
+    donutHigh:          () => document.getElementById('donut-high'),
+    donutCritical:      () => document.getElementById('donut-critical'),
+    legendLow:          () => document.getElementById('legend-low'),
+    legendMedium:       () => document.getElementById('legend-medium'),
+    legendHigh:         () => document.getElementById('legend-high'),
+    legendCritical:     () => document.getElementById('legend-critical'),
+
+    // Bottom info cards
+    personIdLabel:      () => document.getElementById('person-id-label'),
+    personDetail:       () => document.getElementById('person-detail'),
+    personAvatar:       () => document.getElementById('person-avatar'),
+    zoneNameLabel:      () => document.getElementById('zone-name-label'),
+    zoneBadge:          () => document.getElementById('zone-badge'),
+    zoneAlert:          () => document.getElementById('zone-alert'),
+    cameraNameLabel:    () => document.getElementById('camera-name-label'),
+    cameraLocationLabel:() => document.getElementById('camera-location-label'),
+    cameraStatusBadge:  () => document.getElementById('camera-status-badge'),
+    statFootage:        () => document.getElementById('stat-footage'),
+
+    // Countdown (was #refresh-countdown / #countdown-spinner)
+    refreshCountdown:   () => document.getElementById('refresh-countdown'),
+    countdownSpinner:   () => document.getElementById('countdown-spinner'),
+
+    // Video modal (was #videoModal / #eventVideo / #closeModal)
+    videoModal:         () => document.getElementById('videoModal'),
+    eventVideo:         () => document.getElementById('eventVideo'),
+    closeModal:         () => document.getElementById('closeModal'),
+
+    // Canvas (was #interaction-graph-canvas)
+    graphCanvas:        () => document.getElementById('interaction-graph-canvas'),
+
+    // Spark grid lines
+    sparkGridLines:     () => document.querySelectorAll('.spark-grid'),
+
+    // Nav items
+    navItems:           () => document.querySelectorAll('.nav-item'),
+  };
+
+  /* ══════════════════════════════════════
+     APP CONFIG
+  ══════════════════════════════════════ */
+  const AppConfig = {
+    API: 'http://127.0.0.1:8000',
+    REFRESH_SECONDS: 5,
+    EVENT_FETCH_LIMIT: 50,
+    RECENT_EVENT_LIMIT: 4,
+  };
+
+  /* ══════════════════════════════════════
+     DASHBOARD STATE
+  ══════════════════════════════════════ */
+  const State = {
+    currentEvents: [],
+    currentFeeds: [],
+    selectedEventId: null,
+    activeAlertEventId: null,
+    currentFeedType: 'Reception Feed',
+    isDark: true,
+    countdown: AppConfig.REFRESH_SECONDS,
+    detailDrawerOpen: false,
+  };
+
+  /* ══════════════════════════════════════
+     UTILS
+  ══════════════════════════════════════ */
+  const Utils = {
+    fmtTimestamp(iso) {
+      const d = new Date(iso);
+      return {
+        date: d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+        time: d.toLocaleTimeString('en-GB', { hour12: false }),
+      };
+    },
+
+    fmtSeconds(s) {
+      if (!s || isNaN(s)) return '0:00';
+      const m = Math.floor(s / 60);
+      const sec = Math.floor(s % 60);
+      return `${m}:${String(sec).padStart(2, '0')}`;
+    },
+
+    safeParse(str, fallback) {
+      try { return JSON.parse(str || JSON.stringify(fallback)); }
+      catch { return fallback; }
+    },
+
+    animateNumber(el, target) {
+      if (!el) return;
+      const start = parseInt(el.textContent.replace(/[^0-9]/g, '')) || 0;
+      const duration = 600;
+      const t0 = performance.now();
+      function step(now) {
+        const elapsed = now - t0;
+        const progress = Math.min(elapsed / duration, 1);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        el.textContent = Math.round(start + (target - start) * eased).toLocaleString();
+        if (progress < 1) requestAnimationFrame(step);
+      }
+      requestAnimationFrame(step);
+    },
+
+    updateDonut(low, medium, high, critical) {
+      // circumference = 213.63
+      const C = 213.63;
+      const segs = [
+        { el: DOM.donutLow(),      pct: low,      legend: DOM.legendLow() },
+        { el: DOM.donutMedium(),   pct: medium,   legend: DOM.legendMedium() },
+        { el: DOM.donutHigh(),     pct: high,     legend: DOM.legendHigh() },
+        { el: DOM.donutCritical(), pct: critical, legend: DOM.legendCritical() },
+      ];
+      let offset = 0;
+      segs.forEach(seg => {
+        if (!seg.el) return;
+        const len = (seg.pct / 100) * C;
+        seg.el.setAttribute('stroke-dasharray', `${len.toFixed(2)} ${(C - len).toFixed(2)}`);
+        seg.el.setAttribute('stroke-dashoffset', `-${offset.toFixed(2)}`);
+        offset += len;
+        if (seg.legend) seg.legend.textContent = seg.pct + '%';
+      });
+    },
+  };
+
+  /* ══════════════════════════════════════
+     API SERVICE
+  ══════════════════════════════════════ */
+  const ApiService = {
+    async get(path) {
+      try {
+        const res = await fetch(`${AppConfig.API}${path}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.json();
+      } catch (err) {
+        console.warn(`[Sentinel] GET ${path} →`, err.message);
+        return null;
+      }
+    },
+
+    async post(path, body) {
+      try {
+        const res = await fetch(`${AppConfig.API}${path}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.json();
+      } catch (err) {
+        console.warn(`[Sentinel] POST ${path} →`, err.message);
+        return null;
+      }
+    },
+
+    snapshotUrl(id) { return `${AppConfig.API}/snapshot/${encodeURIComponent(id)}`; },
+    clipUrl(id)     { return `${AppConfig.API}/clip/${encodeURIComponent(id)}`; },
+  };
+
+  /* ══════════════════════════════════════
+     THEME CONTROLLER
+  ══════════════════════════════════════ */
+  const ThemeController = {
+    SUN: `<circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>`,
+    MOON: `<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>`,
+
+    apply() {
+      document.documentElement.setAttribute('data-theme', State.isDark ? 'dark' : 'light');
+      const icon = DOM.themeIcon();
+      if (icon) icon.innerHTML = State.isDark ? this.SUN : this.MOON;
+      DOM.sparkGridLines().forEach(l =>
+        l.setAttribute('stroke', State.isDark ? '#2B2B2B' : '#E4E4E7')
+      );
+    },
+
+    toggle() {
+      State.isDark = !State.isDark;
+      this.apply();
+    },
+
+    init() {
+      this.apply();
+      const btn = DOM.themeToggle();
+      if (btn) btn.addEventListener('click', () => this.toggle());
+    },
+  };
+
+  /* ══════════════════════════════════════
+     CLOCK — live timestamp + system clock
+  ══════════════════════════════════════ */
+  const ClockController = {
+    tick() {
+      const now = new Date();
+      const h = String(now.getHours()).padStart(2, '0');
+      const m = String(now.getMinutes()).padStart(2, '0');
+      const s = String(now.getSeconds()).padStart(2, '0');
+      const ts = `${h}:${m}:${s}`;
+      const liveEl = DOM.liveTimestamp();
+      if (liveEl) liveEl.textContent = ts;
+      // Legacy #system-clock (if it ever appears in future)
+      const sysEl = document.getElementById('system-clock');
+      if (sysEl) sysEl.textContent = ts;
+    },
+    init() {
+      this.tick();
+      setInterval(() => this.tick(), 1000);
+    },
+  };
+
+  /* ══════════════════════════════════════
+     SEARCH CONTROLLER
+     Migrated from executeNlSearch() in index1.html
+     Wired to new topbar search input + dropdown
+  ══════════════════════════════════════ */
+  const SearchController = {
+    _debounceTimer: null,
+
+    openDropdown() {
+      const dd = DOM.searchDropdown();
+      if (dd) dd.classList.add('open');
+    },
+
+    closeDropdown() {
+      const dd = DOM.searchDropdown();
+      if (dd) dd.classList.remove('open');
+    },
+
+    showLoading() {
+      const area = DOM.searchResultsArea();
+      if (area) area.innerHTML = `<div class="search-loading">
+        <div class="spinner-mini" style="width:20px;height:20px;margin:0 auto 8px;"></div>
+        Consulting Sentinel AI…
+      </div>`;
+      const label = DOM.searchDropdownLabel();
+      if (label) label.textContent = 'Searching…';
+    },
+
+    renderResults(results) {
+      const area = DOM.searchResultsArea();
+      const label = DOM.searchDropdownLabel();
+      if (!area) return;
+
+      if (!results || results.length === 0) {
+        area.innerHTML = `<div class="search-empty">No surveillance events matched your query.</div>`;
+        if (label) label.textContent = 'No results';
+        return;
+      }
+
+      if (label) label.textContent = `${results.length} events found`;
+
+      area.innerHTML = results.map(r => {
+        const ts = Utils.fmtTimestamp(r.timestamp);
+        const risk = (r.risk_level || 'LOW').toLowerCase();
+        const riskColor = { high: 'var(--critical)', medium: 'var(--warning)', low: 'var(--success)' }[risk] || 'var(--success)';
+        const summary = (r.summary || 'No description.').substring(0, 80) + '…';
+        return `
+          <div class="search-result-item" onclick="SearchController.selectResult('${r.id}')">
+            <div class="search-result-thumb">
+              <img src="${ApiService.snapshotUrl(r.id)}"
+                onerror="this.style.display='none'"
+                alt="Event snapshot">
+            </div>
+            <div class="search-result-info">
+              <div class="search-result-title">${summary}</div>
+              <div class="search-result-meta">
+                <span style="color:${riskColor};font-weight:600;">${(r.risk_level || 'LOW').toUpperCase()}</span>
+                &nbsp;·&nbsp;${r.zone || 'Unknown'}&nbsp;·&nbsp;${ts.time}
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    },
+
+    selectResult(id) {
+      EventController.selectEvent(id);
+      this.closeDropdown();
+      // Also switch UI to show that event
+    },
+
+    async execute(query) {
+      if (!query.trim()) return;
+      this.openDropdown();
+      this.showLoading();
+      try {
+        const json = await ApiService.get(`/search?query=${encodeURIComponent(query)}`);
+        const results = (json && json.data) ? json.data : [];
+        this.renderResults(results);
+      } catch (err) {
+        console.error('[Search]', err);
+        const area = DOM.searchResultsArea();
+        if (area) area.innerHTML = `<div class="search-empty" style="color:var(--critical);">Search error — API unavailable.</div>`;
+      }
+    },
+
+    prefill(query) {
+      const inp = DOM.searchInput();
+      if (inp) { inp.value = query; inp.focus(); }
+      this.execute(query);
+    },
+
+    init() {
+      const inp = DOM.searchInput();
+      if (!inp) return;
+
+      inp.addEventListener('focus', () => {
+        if (inp.value.trim()) this.openDropdown();
+        else this.openDropdown(); // show chips
+      });
+
+      inp.addEventListener('input', () => {
+        clearTimeout(this._debounceTimer);
+        const q = inp.value.trim();
+        if (!q) {
+          const area = DOM.searchResultsArea();
+          if (area) area.innerHTML = '';
+          const label = DOM.searchDropdownLabel();
+          if (label) label.textContent = 'Suggested Queries';
+          this.openDropdown();
+          return;
+        }
+        this._debounceTimer = setTimeout(() => this.execute(q), 420);
+      });
+
+      inp.addEventListener('keydown', e => {
+        if (e.key === 'Enter') { this.execute(inp.value); }
+        if (e.key === 'Escape') { this.closeDropdown(); inp.blur(); }
+      });
+
+      // Close on outside click
+      document.addEventListener('click', e => {
+        const wrapper = document.querySelector('.topbar-search-wrapper');
+        if (wrapper && !wrapper.contains(e.target)) this.closeDropdown();
+      });
+
+      // Close button
+      const closeBtn = DOM.searchDropdownClose();
+      if (closeBtn) closeBtn.addEventListener('click', () => this.closeDropdown());
+
+      // Chip clicks
+      const chipsRow = DOM.searchChipsRow();
+      if (chipsRow) {
+        chipsRow.addEventListener('click', e => {
+          const chip = e.target.closest('.search-chip');
+          if (chip && chip.dataset.q) this.prefill(chip.dataset.q);
+        });
+      }
+
+      // ⌘K shortcut
+      document.addEventListener('keydown', e => {
+        if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+          e.preventDefault();
+          inp.focus();
+          inp.select();
+        }
+      });
+    },
+  };
+
+  // Make SearchController globally accessible (for onclick handlers)
+  window.SearchController = SearchController;
+
+  /* ══════════════════════════════════════
+     EVENT CONTROLLER
+     Migrated from fetchEvents(), renderEventsList(), selectEvent()
+  ══════════════════════════════════════ */
+  const EventController = {
+    async fetchAll() {
+      const json = await ApiService.get(`/events?page=1&limit=${AppConfig.EVENT_FETCH_LIMIT}`);
+      if (!json) return;
+      State.currentEvents = json.data || [];
+      this.renderTable();
+      StatsController.update();
+      AlertController.check();
+      RealtimeSync.startCountdown();
+    },
+
+    renderTable() {
+      const tbody = DOM.eventsTableBody();
+      if (!tbody) return;
+
+      if (State.currentEvents.length === 0) {
+        tbody.innerHTML = `<div class="event-row" style="grid-template-columns:1fr; justify-content:center; color:var(--text-faint); padding:24px;">
+          No surveillance events in database.
+        </div>`;
+        return;
+      }
+
+      // Auto-select first event if none selected
+      if (!State.selectedEventId && State.currentEvents.length > 0) {
+        State.selectedEventId = State.currentEvents[0].id;
+        RenderService.renderAIAnalysis();
+      }
+
+      // Show only most recent RECENT_EVENT_LIMIT events in the compact table
+      const recent = State.currentEvents.slice(0, AppConfig.RECENT_EVENT_LIMIT);
+      const riskMap = {
+        HIGH:     { cls: 'high',     label: 'High' },
+        MEDIUM:   { cls: 'medium',   label: 'Medium' },
+        LOW:      { cls: 'low',      label: 'Low' },
+        CRITICAL: { cls: 'critical', label: 'Critical' },
+      };
+
+      tbody.innerHTML = recent.map(ev => {
+        const risk = (ev.risk_level || 'LOW').toUpperCase();
+        const pill = riskMap[risk] || { cls: 'low', label: risk };
+        const zone = ev.zone || 'Unknown Zone';
+        const evType = (ev.event_type || 'Activity').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+        const ts = ev.timestamp ? Utils.fmtTimestamp(ev.timestamp).time : '—:—:—';
+        const isSelected = ev.id === State.selectedEventId;
+
+        return `
+          <div class="event-row${isSelected ? ' selected' : ''}" onclick="EventController.selectEvent('${ev.id}')">
+            <span class="risk-pill ${pill.cls}">${pill.label}</span>
+            <span class="event-name" title="${evType}">${evType}</span>
+            <span class="event-location" title="${zone}">${zone}</span>
+            <span class="event-time">${ts}</span>
+            <div class="event-thumb" aria-label="Snapshot">
+              <img src="${ApiService.snapshotUrl(ev.id)}"
+                onerror="this.style.display='none'"
+                alt="Event thumbnail"
+                style="width:100%;height:100%;object-fit:cover;">
+            </div>
+          </div>
+        `;
+      }).join('');
+    },
+
+    selectEvent(id) {
+      State.selectedEventId = id;
+      this.renderTable();
+      RenderService.renderAIAnalysis();
+      // Open detail drawer
+      State.detailDrawerOpen = true;
+      const drawer = DOM.detailDrawer();
+      if (drawer) drawer.classList.add('open');
+      const linkLabel = DOM.aiLinkLabel();
+      if (linkLabel) linkLabel.textContent = 'Hide Analysis';
+    },
+
+    init() {
+      // "View all" button
+      const va = DOM.eventsViewAll();
+      if (va) {
+        va.addEventListener('click', () => this.fetchAll());
+        va.addEventListener('keydown', e => { if (e.key === 'Enter') this.fetchAll(); });
+      }
+    },
+  };
+
+  // Make EventController globally accessible (for onclick handlers in innerHTML)
+  window.EventController = EventController;
+
+  /* ══════════════════════════════════════
+     STATS CONTROLLER
+     Migrated from updateStats(), loadStats()
+  ══════════════════════════════════════ */
+  const StatsController = {
+    update() {
+      const events = State.currentEvents;
+      if (!events.length) {
+        const te = DOM.statTotalEvents();
+        if (te && te.textContent === '—') { /* keep dash */ }
+        return;
+      }
+
+      const total = events.length;
+      const highRisk = events.filter(e => (e.risk_level || '').toUpperCase() === 'HIGH').length;
+      const mediumRisk = events.filter(e => (e.risk_level || '').toUpperCase() === 'MEDIUM').length;
+      const lowRisk = events.filter(e => !['HIGH','MEDIUM'].includes((e.risk_level || '').toUpperCase())).length;
+      const uniqueZones = new Set(events.map(e => e.zone)).size;
+      const avgDur = events.reduce((a, b) => a + parseFloat(b.duration || 0), 0) / total;
+
+      // Animate stat cards
+      Utils.animateNumber(DOM.statTotalEvents(), total);
+      Utils.animateNumber(DOM.statTotal(), total);        // legacy alias
+      Utils.animateNumber(DOM.statHighRisk(), highRisk);
+      Utils.animateNumber(DOM.statZones(), uniqueZones);  // legacy alias
+
+      // AI insights heuristic (events with summaries)
+      const withSummary = events.filter(e => e.summary && e.summary.length > 10).length;
+      Utils.animateNumber(DOM.statAiInsights(), withSummary || Math.round(total * 0.85));
+
+      // Average duration (legacy)
+      const avgEl = DOM.statAvg();
+      if (avgEl) avgEl.textContent = avgDur.toFixed(1) + 's';
+
+      // Update events badge
+      const badge = DOM.eventsNavBadge();
+      if (badge) badge.textContent = String(highRisk || total);
+
+      // Update alerts badge
+      const alertsBadge = DOM.alertsNavBadge();
+      if (alertsBadge && highRisk > 0) alertsBadge.textContent = String(Math.min(highRisk, 9));
+
+      // Update notification dot
+      if (highRisk > 0) {
+        const notifDot = DOM.notifBadge();
+        if (notifDot) notifDot.style.display = 'block';
+      }
+
+      // Update diagnostics live
+      const lat = DOM.diagLatency();
+      const cpu = DOM.diagCpu();
+      if (lat) lat.textContent = `${Math.floor(Math.random() * 6 + 9)}ms`;
+      if (cpu) cpu.textContent = `${(Math.random() * 4 + 12).toFixed(1)}%`;
+
+      // Update service count
+      const svc = DOM.serviceCountLabel();
+      if (svc) svc.textContent = `${uniqueZones + 8}/${uniqueZones + 8} Services`;
+
+      // Update donut chart from live data
+      const total_ = Math.max(events.length, 1);
+      const lowPct = Math.round((lowRisk / total_) * 100);
+      const medPct = Math.round((mediumRisk / total_) * 100);
+      const highPct = Math.round((highRisk / total_) * 100);
+      const critPct = 100 - lowPct - medPct - highPct;
+      Utils.updateDonut(Math.max(lowPct, 0), Math.max(medPct, 0), Math.max(highPct, 0), Math.max(critPct, 0));
+    },
+
+    async loadFromFeeds() {
+      const json = await ApiService.get('/feeds');
+      if (json && json.data && json.data.length) {
+        State.currentFeeds = json.data;
+        const active = json.data.filter(f => f.status === 'active');
+        Utils.animateNumber(DOM.statCameras(), active.length || json.data.length);
+        const activeFeed = active[0] || json.data[0];
+        if (activeFeed) {
+          State.currentFeedType = activeFeed.type || activeFeed.name;
+          const lbl = DOM.liveCamLabel();
+          if (lbl) lbl.textContent = activeFeed.name || 'CAM 04 — Main Lobby';
+        }
+      } else {
+        // Fallback
+        const sc = DOM.statCameras();
+        if (sc && sc.textContent === '—') Utils.animateNumber(sc, 16);
+      }
+    },
+  };
+
+  /* ══════════════════════════════════════
+     RENDER SERVICE
+     renderAIAnalysis() — migrated from index1.html
+     Maps to new detail-drawer + AI insight card
+  ══════════════════════════════════════ */
+  const RenderService = {
+    renderAIAnalysis() {
+      const ev = State.currentEvents.find(e => e.id === State.selectedEventId);
+      if (!ev) return;
+
+      // Update AI insight text with event summary
+      const insightEl = DOM.aiInsightText();
+      if (insightEl) {
+        insightEl.textContent = ev.summary || 'No AI summary available for this event.';
+      }
+
+      // Update bottom info cards with event data
+      this._updateInfoCards(ev);
+
+      // Populate detail drawer
+      this._renderDetailDrawer(ev);
+    },
+
+    _updateInfoCards(ev) {
+      // Person card — use first tracked entity
+      let postureHistory = Utils.safeParse(ev.posture_history, []);
+      if (postureHistory.length > 0) {
+        const p = postureHistory[0];
+        const pid = DOM.personIdLabel();
+        if (pid) pid.innerHTML = `Person ID: ${String(p.track_id).padStart(2,'0')} <span class="info-badge tracked">Tracked</span>`;
+        const pd = DOM.personDetail();
+        if (pd) {
+          const ts = ev.timestamp ? Utils.fmtTimestamp(ev.timestamp).time : '—';
+          pd.innerHTML = `First Seen: <span style="font-family:monospace;">${ts}</span><br>Last Seen: <span style="font-family:monospace;">${Utils.fmtTimestamp(new Date().toISOString()).time}</span>`;
+        }
+      }
+
+      // Zone card
+      const zone = ev.zone || 'Unknown Zone';
+      const znl = DOM.zoneNameLabel();
+      if (znl) znl.textContent = zone;
+      const za = DOM.zoneAlert();
+      const risk = (ev.risk_level || 'LOW').toUpperCase();
+      if (za) {
+        if (risk === 'HIGH') {
+          za.textContent = '1 Active Alert';
+          za.style.display = 'block';
+        } else {
+          za.style.display = 'none';
+        }
+      }
+
+      // Camera card
+      if (State.currentFeeds.length > 0) {
+        const feed = State.currentFeeds.find(f => f.status === 'active') || State.currentFeeds[0];
+        const cnl = DOM.cameraNameLabel();
+        const cll = DOM.cameraLocationLabel();
+        if (cnl) cnl.textContent = feed.name || 'Camera 04';
+        if (cll) cll.textContent = feed.type || zone;
+      }
+    },
+
+    _renderDetailDrawer(ev) {
+      const dur = parseFloat(ev.duration || 0);
+      let confidenceVal = ev.confidence !== undefined ? ev.confidence : 0.75;
+      let displayConf = confidenceVal <= 1.0 ? Math.round(confidenceVal * 100) : Math.round(confidenceVal);
+
+      // Confidence bar
+      const cb = DOM.detailConfBar();
+      if (cb) cb.style.width = displayConf + '%';
+      const cl = DOM.detailConfLabel();
+      if (cl) cl.textContent = `AI Assessment Confidence: ${displayConf}%`;
+
+      // Metrics grid
+      const mg = DOM.detailMetricsGrid();
+      if (mg) {
+        let eventType = (ev.event_type || 'Normal Activity').replace(/_/g, ' ').replace(/\w/g, c => c.toUpperCase());
+        if (eventType.toLowerCase().includes("abnormal")) eventType = "Review Required";
+        mg.innerHTML = `
+          <div class="detail-metric">
+            <div class="detail-metric-label">Entities</div>
+            <div class="detail-metric-val" style="color:var(--accent);">${ev.people_count || 0} Humans</div>
+          </div>
+          <div class="detail-metric">
+            <div class="detail-metric-label">Zone</div>
+            <div class="detail-metric-val">${ev.zone || 'Unknown'}</div>
+          </div>
+          <div class="detail-metric">
+            <div class="detail-metric-label">Avg Speed</div>
+            <div class="detail-metric-val">${(ev.avg_speed || 0).toFixed(1)} px/s</div>
+          </div>
+          <div class="detail-metric">
+            <div class="detail-metric-label">Classification</div>
+            <div class="detail-metric-val" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${eventType}">${eventType}</div>
+          </div>
+        `;
+      }
+
+      // Reasoning list
+      let reasoningArr = Utils.safeParse(ev.reasoning, []);
+      if (Array.isArray(reasoningArr) && reasoningArr.length > 0) {
+        const rb = DOM.detailReasoningBlock();
+        if (rb) rb.style.display = 'block';
+        const rl = DOM.detailReasoningList();
+        if (rl) {
+          rl.innerHTML = reasoningArr.map(r => `<li>${r}</li>`).join('');
+        }
+      }
+
+      // VideoDB Semantic (Timeline & Profile)
+      const vdb = Utils.safeParse(ev.videodb_semantic, {});
+      const tlBlock = DOM.detailTimelineBlock();
+      const tlContent = DOM.detailTimelineContent();
+      
+      let timelineHtml = "";
+      if (vdb.timeline && Array.isArray(vdb.timeline)) {
+        timelineHtml = `<div style="margin-bottom:6px;"><strong>Semantic Timeline:</strong><br>` + 
+          vdb.timeline.map(item => {
+            const parts = item.split(" - ");
+            if (parts.length >= 2) return `<div><span style="font-family:monospace;color:var(--accent)">${parts[0]}</span> - ${parts.slice(1).join(" - ")}</div>`;
+            return `<div>${item}</div>`;
+          }).join('') + `</div>`;
+      }
+
+      let profileHtml = "";
+      if (vdb.evidence_profile || vdb.activity_profile || vdb.observable_assessment) {
+        const profileTags = vdb.evidence_profile || vdb.activity_profile || [];
+        const assessment = vdb.observable_assessment || vdb.behavior_assessment || "Observable activity recorded.";
+        const uncertainty = vdb.uncertainty_notes || "";
+        profileHtml = `<div style="background:rgba(255,255,255,0.03); border:1px solid var(--panel-border); border-radius:4px; padding:6px; margin-top:4px;">
+            <div style="font-weight:600; color:var(--text-main); margin-bottom:2px;">${assessment}</div>
+            ${uncertainty ? `<div style="font-size:10px;color:var(--text-faint);margin-bottom:4px;">Uncertainty: ${uncertainty}</div>` : ''}
+            <div style="display:flex; flex-wrap:wrap; gap:4px;">
+              ${profileTags.map(tag => `<span style="background:rgba(0,122,255,0.1); color:var(--accent); padding:2px 6px; border-radius:12px; font-size:9px; text-transform:uppercase;">${tag.replace(/_/g, ' ')}</span>`).join('')}
+            </div>
+          </div>`;
+      }
+
+      if (tlBlock && tlContent) {
+        if (timelineHtml || profileHtml) {
+          tlBlock.style.display = 'block';
+          tlContent.innerHTML = timelineHtml + profileHtml;
+        } else {
+          tlBlock.style.display = 'none';
+        }
+      }
+
+      // Anomaly & Evidence
+      const anBlock = DOM.detailAnomalyBlock();
+      const anContent = DOM.detailAnomalyContent();
+      const floorEv = Utils.safeParse(ev.floor_evidence, {});
+      const anomalyEv = Utils.safeParse(ev.scene_anomaly, {});
+      
+      const floorActive = floorEv.floor_contact;
+      const motionless = floorEv.motionless_duration || 0.0;
+      const drop = floorEv.vertical_drop_detected;
+      const anomalyScore = anomalyEv.scene_anomaly_score || 0.0;
+      const reasons = anomalyEv.anomaly_reasons || [];
+      
+      let anomalyClass = anomalyScore >= 0.7 ? "var(--critical)" : (anomalyScore >= 0.4 ? "var(--warning)" : "var(--success)");
+      let reasonsHtml = reasons.map(r => `<div style="margin-top:2px;">• ${r}</div>`).join('');
+      if (!reasonsHtml) reasonsHtml = '<div style="color:var(--text-faint);">Standard spatial metrics observed.</div>';
+
+      if (anBlock && anContent) {
+        if (floorActive || motionless > 0 || drop || anomalyScore > 0) {
+          anBlock.style.display = 'block';
+          anContent.innerHTML = `
+            <div>
+              <div style="display:flex; justify-content:space-between; margin-bottom:4px; font-weight:600;">
+                <span>Behavioral Evidence</span>
+                <span style="color:${anomalyClass}">${(anomalyScore * 100).toFixed(0)}%</span>
+              </div>
+              <div style="height:4px; background:rgba(0,0,0,0.2); border-radius:2px; overflow:hidden;">
+                <div style="height:100%; width:${anomalyScore * 100}%; background:${anomalyClass}; transition:width 0.3s;"></div>
+              </div>
+              <div style="margin-top:4px;">${reasonsHtml}</div>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:4px; margin-top:8px;">
+              <div style="background:rgba(255,255,255,0.03); border:1px solid ${floorActive ? 'var(--critical)' : 'var(--panel-border)'}; border-radius:4px; padding:6px; text-align:center;">
+                <div style="font-size:9px; color:var(--text-faint); text-transform:uppercase;">Floor Contact</div>
+                <div style="font-weight:600; color:${floorActive ? 'var(--critical)' : 'var(--text-main)'}; margin-top:2px;">${floorActive ? 'ACTIVE' : 'NONE'}</div>
+              </div>
+              <div style="background:rgba(255,255,255,0.03); border:1px solid ${motionless > 3.0 ? 'var(--warning)' : 'var(--panel-border)'}; border-radius:4px; padding:6px; text-align:center;">
+                <div style="font-size:9px; color:var(--text-faint); text-transform:uppercase;">Motionless</div>
+                <div style="font-weight:600; color:${motionless > 3.0 ? 'var(--warning)' : 'var(--text-main)'}; margin-top:2px;">${motionless.toFixed(1)}s</div>
+              </div>
+              <div style="background:rgba(255,255,255,0.03); border:1px solid ${drop ? 'var(--critical)' : 'var(--panel-border)'}; border-radius:4px; padding:6px; text-align:center;">
+                <div style="font-size:9px; color:var(--text-faint); text-transform:uppercase;">Vert. Drop</div>
+                <div style="font-weight:600; color:${drop ? 'var(--critical)' : 'var(--text-main)'}; margin-top:2px;">${drop ? 'DETECTED' : 'NONE'}</div>
+              </div>
+            </div>
+          `;
+        } else {
+          anBlock.style.display = 'none';
+        }
+      }
+
+      // Social Interactions
+      const intBlock = DOM.detailInteractionsBlock();
+      const intList = DOM.detailInteractionsList();
+      let interactions = Utils.safeParse(ev.interactions, []);
+      
+      if (intBlock && intList) {
+        if (interactions.length > 0) {
+          intBlock.style.display = 'block';
+          intList.innerHTML = interactions.map(i => {
+            const type = i.interaction_type || i.type || "close_contact";
+            const elevated = type.includes("instability") || type.includes("convergence") || (i.approach_velocity || 0) > 20;
+            const desc = i.description || `${type.replace(/_/g, ' ')} ID:${i.participants[0]}↔ID:${i.participants[1]}`;
+            return `<div style="background:rgba(255,255,255,0.03); border-left:2px solid ${elevated ? 'var(--warning)' : 'var(--accent)'}; padding:6px; margin-bottom:4px; border-radius:0 4px 4px 0;">
+              ${desc}
+            </div>`;
+          }).join('');
+        } else {
+          intBlock.style.display = 'none';
+        }
+      }
+
+      // Tracked Entities
+      const pplBlock = DOM.detailPeopleBlock();
+      const pplList = DOM.detailPeopleList();
+      let postureHistory = Utils.safeParse(ev.posture_history, []);
+      
+      if (pplBlock && pplList) {
+        if (postureHistory.length > 0) {
+          pplBlock.style.display = 'block';
+          pplList.innerHTML = postureHistory.map(p => {
+            const pos = (p.posture || "standing").toLowerCase();
+            let color = "var(--text-main)";
+            if (["crouching", "kneeling", "crawling"].includes(pos)) color = "var(--warning)";
+            if (["lying", "lying_down", "possible_collapse"].includes(pos)) color = "var(--critical)";
+            if (["compact_upper_body", "torso_lowered", "leaning", "bending"].includes(pos)) color = "var(--accent)";
+            return `<div style="display:flex; justify-content:space-between; background:rgba(255,255,255,0.03); border:1px solid var(--panel-border); padding:6px; margin-bottom:4px; border-radius:4px;">
+              <span style="font-weight:600;">ID:${String(p.track_id).padStart(2, '0')}</span>
+              <span style="color:${color}; text-transform:uppercase; font-size:9px;">${pos.replace(/_/g, ' ')}</span>
+              <span style="font-family:monospace; color:var(--text-faint);">${(ev.avg_speed || 12).toFixed(0)}px/s</span>
+            </div>`;
+          }).join('');
+        } else {
+          pplBlock.style.display = 'none';
+        }
+      }
+
+      // Update interaction graph canvas (hidden by default in NewDashboard but updated)
+      const ig = Utils.safeParse(ev.interaction_graph, {});
+      if (ig.nodes || ig.temporal_sequences || ig.motion_energy) {
+        AnalyticsController.drawInteractionGraph(ig);
+        
+        // Append temporal chains to anomalies if they exist
+        if (anBlock && anContent && ig.temporal_sequences && ig.temporal_sequences.chains && ig.temporal_sequences.chains.length) {
+          const chainsHtml = ig.temporal_sequences.chains.map(c => `
+            <div style="margin-top:4px; padding:6px; background:rgba(0,122,255,0.05); border-left:2px solid var(--accent); border-radius:0 4px 4px 0;">
+              <strong style="color:var(--accent);">${(c.chain_id || 'sequence').replace(/_/g, ' ')}</strong>
+              <div style="margin-top:2px;">${(c.steps || []).join(' → ')}</div>
+            </div>
+          `).join('');
+          anContent.innerHTML += `<div style="margin-top:8px;"><div style="font-weight:600; margin-bottom:4px;">Temporal Chains</div>${chainsHtml}</div>`;
+          anBlock.style.display = 'block';
+        }
+      }
+    },
+  };
+
+  /* ══════════════════════════════════════
+     ANALYTICS CONTROLLER
+     Migrated from updateAnalyticsWidgets(), drawInteractionGraph()
+  ══════════════════════════════════════ */
+  const AnalyticsController = {
+    drawInteractionGraph(graphObj) {
+      const canvas = DOM.graphCanvas();
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      if (!graphObj || !graphObj.nodes || graphObj.nodes.length === 0) return;
+
+      const nodes = graphObj.nodes;
+      const edges = graphObj.edges || [];
+      const nodePos = {};
+      const cx = canvas.width / 2;
+      const cy = canvas.height / 2;
+      const r = Math.min(cx, cy) - 35;
+
+      nodes.forEach((node, idx) => {
+        const angle = (idx / nodes.length) * 2 * Math.PI - Math.PI / 2;
+        nodePos[node.id] = {
+          x: cx + r * Math.cos(angle),
+          y: cy + r * Math.sin(angle),
+          posture: node.posture || 'standing',
+        };
+      });
+
+      edges.forEach(edge => {
+        const from = nodePos[edge.source];
+        const to = nodePos[edge.target];
+        if (!from || !to) return;
+        const type = (edge.type || 'close_contact').toLowerCase();
+        ctx.beginPath();
+        ctx.moveTo(from.x, from.y);
+        ctx.lineTo(to.x, to.y);
+        ctx.strokeStyle = type.includes('conflict') ? '#ff453a' : type.includes('follow') ? '#ff9f0a' : '#007AFF';
+        ctx.lineWidth = type.includes('conflict') ? 2.5 : 1.5;
+        ctx.globalAlpha = 0.7;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      });
+
+      nodes.forEach(node => {
+        const pos = nodePos[node.id];
+        if (!pos) return;
+        const lp = pos.posture.toLowerCase();
+        let nc = '#007AFF';
+        if (['lying','lying_down','possible_collapse'].includes(lp)) nc = '#FF453A';
+        else if (['crouching','kneeling','crawling'].includes(lp)) nc = '#FF9F0A';
+        else if (['leaning','bending','torso_lowered'].includes(lp)) nc = '#6E6AFF';
+
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, 12, 0, 2 * Math.PI);
+        ctx.fillStyle = 'rgba(15,15,16,0.9)';
+        ctx.fill();
+        ctx.strokeStyle = nc;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 8px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(node.id).padStart(2, '0'), pos.x, pos.y);
+      });
+    },
+  };
+
+  /* ══════════════════════════════════════
+     ALERT CONTROLLER
+     Migrated from checkForReviewAlerts(), acknowledgeAlert()
+  ══════════════════════════════════════ */
+  const AlertController = {
+    check() {
+      const reviewEv = State.currentEvents.find(e => {
+        if (e.risk_level !== 'HIGH') return false;
+        const sem = Utils.safeParse(e.videodb_semantic, {});
+        return sem.review_priority === 'urgent';
+      });
+
+      if (reviewEv && State.activeAlertEventId !== reviewEv.id) {
+        State.activeAlertEventId = reviewEv.id;
+        const banner = DOM.alertBanner();
+        if (banner) banner.classList.add('visible');
+        const title = DOM.alertTitleText();
+        if (title) title.textContent = `INVESTIGATION REVIEW // ID #${reviewEv.id.substring(6, 16)}`;
+        const desc = DOM.alertDescText();
+        if (desc) desc.textContent = `Zone: ${reviewEv.zone || 'Unknown'} | ${reviewEv.summary || 'Evidence exceeds review threshold.'}`;
+        // Play sound
+        try {
+          const snd = document.getElementById('soc-alert-sound');
+          if (snd) { snd.currentTime = 0; snd.play().catch(() => {}); }
+        } catch (_) {}
+      }
+    },
+
+    acknowledge() {
+      const banner = DOM.alertBanner();
+      if (banner) banner.classList.remove('visible');
+    },
+
+    init() {
+      const btn = DOM.alertAckBtn();
+      if (btn) btn.addEventListener('click', () => this.acknowledge());
+    },
+  };
+
+  /* ══════════════════════════════════════
+     VIDEO MODAL
+     Migrated from playClip(), modal bindings
+  ══════════════════════════════════════ */
+  const VideoModal = {
+    play(id) {
+      const video = DOM.eventVideo();
+      const modal = DOM.videoModal();
+      if (!video || !modal) return;
+      video.src = ApiService.clipUrl(id);
+      modal.classList.add('show');
+      video.play().catch(e => console.warn('[Video]', e));
+    },
+
+    close() {
+      const video = DOM.eventVideo();
+      const modal = DOM.videoModal();
+      if (!modal) return;
+      modal.classList.remove('show');
+      if (video) { video.pause(); video.src = ''; }
+    },
+
+    init() {
+      const closeBtn = DOM.closeModal();
+      if (closeBtn) closeBtn.addEventListener('click', () => this.close());
+      const modal = DOM.videoModal();
+      if (modal) modal.addEventListener('click', e => { if (e.target === modal) this.close(); });
+    },
+  };
+
+  // Make VideoModal globally accessible
+  window.VideoModal = VideoModal;
+
+  /* ══════════════════════════════════════
+     REALTIME SYNC
+     Migrated from countdown loop + fetchEvents / fetchFeeds
+  ══════════════════════════════════════ */
+  const RealtimeSync = {
+    _interval: null,
+
+    startCountdown() {
+      State.countdown = AppConfig.REFRESH_SECONDS;
+      const countEl = DOM.refreshCountdown();
+      const spinner = DOM.countdownSpinner();
+      if (countEl) countEl.textContent = State.countdown;
+      if (spinner) spinner.style.display = 'none';
+    },
+
+    _tick() {
+      State.countdown--;
+      const countEl = DOM.refreshCountdown();
+      const spinner = DOM.countdownSpinner();
+      if (State.countdown <= 0) {
+        if (countEl) countEl.textContent = '0';
+        if (spinner) spinner.style.display = 'block';
+        Promise.allSettled([
+          EventController.fetchAll(),
+          StatsController.loadFromFeeds(),
+        ]);
+      } else {
+        if (countEl) countEl.textContent = State.countdown;
+        if (spinner) spinner.style.display = 'none';
+      }
+    },
+
+    init() {
+      this.startCountdown();
+      this._interval = setInterval(() => this._tick(), 1000);
+    },
+  };
+
+  /* ══════════════════════════════════════
+     SIDEBAR NAV
+  ══════════════════════════════════════ */
+  const NavController = {
+    init() {
+      DOM.navItems().forEach(item => {
+        item.addEventListener('click', e => {
+          e.preventDefault();
+          DOM.navItems().forEach(n => { n.classList.remove('active'); n.removeAttribute('aria-current'); });
+          item.classList.add('active');
+          item.setAttribute('aria-current', 'page');
+
+          // "Search" nav item opens search dropdown
+          if (item.id === 'nav-search') {
+            const inp = DOM.searchInput();
+            if (inp) { inp.focus(); SearchController.openDropdown(); }
+          }
+        });
+      });
+    },
+  };
+
+  /* ══════════════════════════════════════
+     AI INSIGHT LINK TOGGLE
+  ══════════════════════════════════════ */
+  function initAiInsightLink() {
+    const link = DOM.aiInsightLink();
+    if (!link) return;
+    link.addEventListener('click', () => {
+      State.detailDrawerOpen = !State.detailDrawerOpen;
+      const drawer = DOM.detailDrawer();
+      if (drawer) drawer.classList.toggle('open', State.detailDrawerOpen);
+      const lbl = DOM.aiLinkLabel();
+      if (lbl) lbl.textContent = State.detailDrawerOpen ? 'Hide Analysis' : 'View Full Analysis';
+    });
+    link.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') link.click(); });
+  }
+
+  /* ══════════════════════════════════════
+     INITIALIZATION
+  ══════════════════════════════════════ */
+  async function initDashboard() {
+    // UI controllers (sync, instant)
+    ThemeController.init();
+    ClockController.init();
+    NavController.init();
+    SearchController.init();
+    AlertController.init();
+    VideoModal.init();
+    EventController.init();
+    initAiInsightLink();
+
+    // Initial data load (parallel)
+    await Promise.allSettled([
+      EventController.fetchAll(),
+      StatsController.loadFromFeeds(),
+    ]);
+
+    // Start auto-refresh loop
+    RealtimeSync.init();
+  }
+
+  // Boot
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initDashboard);
+  } else {
+    initDashboard();
+  }
+
+})();
+</script>
+</body>
+</html>

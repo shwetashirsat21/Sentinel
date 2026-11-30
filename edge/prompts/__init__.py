@@ -1,0 +1,1 @@
+"""Conservative Sentinel reasoning prompts."""

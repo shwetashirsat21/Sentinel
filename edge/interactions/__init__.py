@@ -1,0 +1,1 @@
+"""Multi-entity interaction intelligence."""

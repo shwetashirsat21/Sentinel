@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Virtual Environment
+venv/
+.env
+.venv/
+
+# Models
+*.pt
+*.pth
+
+# Logs
+logs/
+*.log
+
+# OS
+.DS_Store
+
+# VS Code
+.vscode/
+
+# Misc
+*.tmp
+
+events/
+.env
+*.pem
